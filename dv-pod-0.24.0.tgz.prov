@@ -1,0 +1,53 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/signKey: |
+    fingerprint: 7010534E974BDE744608A6D990C7932734D78646
+    url: https://obolnetwork.github.io/helm-charts/pubkey.asc
+apiVersion: v2
+appVersion: 1.11.4
+description: A Helm chart for deploying a single distributed validator pod consisting
+  of a Charon middleware client and validator client.
+home: https://docs.obol.org/
+icon: https://raw.githubusercontent.com/ObolNetwork/charon/main/docs/images/charonlogo.svg
+keywords:
+- - ethereum
+- - blockchain
+- - obol
+- - charon
+- - dvt
+- - distributed-validator
+- - validator-client
+- - dv-pod
+maintainers:
+- - email: devops@obol.tech
+  name: DV Labs
+name: dv-pod
+sources:
+- - https://github.com/ObolNetwork/charon
+type: application
+version: 0.24.0
+
+...
+files:
+  dv-pod-0.24.0.tgz: sha256:7b245affdbb761e427932e77d00f1827e7e1ee1c4fce087cfc834843d363ae53
+
+-----BEGIN PGP SIGNATURE-----
+
+wsG5BAEBCgBtBYJrDch7CRCQx5MnNNeGRkUUAAAAAAAcACBzYWx0QG5vdGF0aW9u
+cy5vcGVucGdwanMub3Jnl9ZjIe91fk3nsxtgrgkNSNForlu6CGc8dNMHEdcEwM8W
+IQRwEFNOl0vedEYIptmQx5MnNNeGRgAAPasQAKh7N6AXxnBApAdEayXv1jk+osig
+LQz6107UI1zB+1miwwHmi8tgXqYLEi2/P3LS0535nQCJNy1GQ88/HIMKdZ+DFlOM
+NjWl5s/hmAiouYbNvgjGR3/Lv3fyFjLTv6foke0XcetqPt332Vu3g2J91zC9vGtq
+n/qD+xNf6mquUOMRHKatVBgDSAQ6WN5s1eR0xnq4J9AJjyzWMWVMsIpo/jpOZ6T0
+wdAsTtSn0E3zretoRxd+CBhM/m1x5MnugEun6Hs95fO9Np0/LyUsK0nKFVFtEHej
+qXlcz5auYs/uHaTaKUfnze3mRlhNDpehiT370c5s8rFhhz4t1gjPakXjH7K+jn5j
+znggVrcsrCYqZTBvsBJ8uHOk/s+IHl0rCAyhwakHv4EkIGp04UNrwK1wow+pxybP
+6nZvU70EnS/+A1pqvcBX6h8qkLTBOdT1tlsiKYh8CzrhSnGK5ab5sbuftr+mx78q
+Syy2Qo4QWoxNKGfhnq6mRoMEu75vNBe73ZwENgPLL5mUvS4zvzs2WtnQBFyppkD0
+lRF4WPMbQ7+7hAJLy0LyUfn5WvAL8BtQgdyPij7v1BBB7Yg7yWpEHXoQJN/GXrLZ
+0kOHvYaPhA/tzcqERydSDcA95I14BggkqWRR5ouRULABtUraozbnoSRnoe9W6aUw
+vX9E2gJZZGFqOzKW
+-----END PGP SIGNATURE-----
