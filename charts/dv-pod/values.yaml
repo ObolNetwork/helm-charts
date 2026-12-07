@@ -378,6 +378,30 @@ validatorClient:
     # secretName: "validator-keys"
     secretName: ""
 
+  # -- Sign through a remote signer that speaks the Web3Signer API (for example a dvtee signer) instead of
+  # local keystores. Lighthouse only. The key shares stay in the signer: the pod gets no keystores, and the
+  # validator client gets one `web3signer` entry per public share key. Works in every mode, but `lock` mode
+  # (an existing cluster-lock.json) is the usual one, because a DKG writes key shares into this pod.
+  externalSigner:
+    # -- Turn on remote signing
+    enabled: false
+    # -- Signer URL, e.g. https://dvtee-signer.dvtee-node0.svc.cluster.local:9000. Its TLS certificate must
+    # name this host and chain to `ca.crt` in the Secret below.
+    url: ""
+    # -- This node's public key shares (0x-prefixed BLS public keys), one per validator. They are this
+    # operator's `public_shares` entries in the cluster lock.
+    publicKeys: []
+    # -- Secret with the signer's TLS trust and this client's credentials. Keys:
+    # `ca.crt` (required: the signer's certificate or CA, PEM),
+    # `client.p12` and `client.p12.password` (optional: client certificate for mTLS),
+    # `token` (optional: bearer token, sent as the password in the signer URL).
+    secretName: ""
+    # -- Per-request timeout in milliseconds
+    requestTimeoutMs: 12000
+    # -- Fee recipient for these validators (the cluster lock's `fee_recipient_address`). A signer that checks
+    # fee recipients against the lock, like dvtee, refuses anything else. Empty keeps the chart-wide default.
+    feeRecipient: ""
+
 # -- Central Monitoring
 centralMonitoring:
   # -- Specifies whether central monitoring should be enabled
