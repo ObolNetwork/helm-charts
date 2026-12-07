@@ -1,5 +1,0 @@
-image: {tag: dev}
-clusterLock: {configMap: cluster-lock}
-keystores: {secretName: node0-keys}
-auth: {secretName: node0-auth}
-networkPolicy: {signingClientNamespaces: [dv-node0]}
