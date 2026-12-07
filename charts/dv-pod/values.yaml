@@ -394,7 +394,7 @@ validatorClient:
     # -- Secret with the signer's TLS trust and this client's credentials. Keys:
     # `ca.crt` (required: the signer's certificate or CA, PEM),
     # `client.p12` and `client.p12.password` (optional: client certificate for mTLS),
-    # `token` (optional: bearer token, sent as the password in the signer URL).
+    # `token` (optional: bearer token, sent as the password in the signer URL; only A-Z a-z 0-9 . _ ~ -).
     secretName: ""
     # -- Per-request timeout in milliseconds
     requestTimeoutMs: 12000
