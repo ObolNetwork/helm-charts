@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dvtee-signer.fullname" . }}
+  labels:
+    {{- include "dvtee-signer.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dvtee-signer.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: signing
+      port: {{ .Values.service.port }}
+      targetPort: signing
+    - name: public
+      port: {{ .Values.service.publicPort }}
+      targetPort: public
+    {{- if .Values.metricsPort }}
+    - name: metrics
+      port: {{ .Values.metricsPort }}
+      targetPort: metrics
+    {{- end }}
+---
+# Headless governing Service for the StatefulSet (stable pod DNS); clients use the Service above.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dvtee-signer.fullname" . }}-headless
+  labels:
+    {{- include "dvtee-signer.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "dvtee-signer.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: public
+      port: {{ .Values.service.publicPort }}
+      targetPort: public

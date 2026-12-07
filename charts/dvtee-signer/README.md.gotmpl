@@ -1,0 +1,39 @@
+dvtee-signer
+============
+{{ template "chart.deprecationWarning" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+> [!WARNING]
+> This chart runs dvtee with `--platform insecure-dev`: a software stand-in for the TEE with **no security**.
+> The key shares sit in a Kubernetes Secret and on the node's disk. Use it to develop and test a `dv-pod` against
+> dvtee's signing API and policy (cluster-lock pinning, fee-recipient checks, slashing protection,
+> anti-rollback). Real key shares belong in a measured SEV-SNP guest (see the dvtee repo).
+
+## How it fits with dv-pod
+
+One release per operator. The `dv-pod` release runs charon and a Lighthouse validator client with
+`validatorClient.externalSigner` pointing at this signer:
+
+```
+dv-pod (charon + Lighthouse VC) --mTLS + token--> dvtee-signer:9000   (key share, slashing DB)
+peers, monitoring ----------------------------> dvtee-signer:9001   (/upcheck, attestation evidence)
+```
+
+1. Create the inputs in the signer's namespace: a ConfigMap with this operator's `cluster-lock.json`, a Secret
+   with `keystore-N.json` + `keystore-N.txt`, and a Secret with `knownClients.txt` (client certificate
+   fingerprints) and `tokens.txt` (`<name> <token> [roles]`).
+2. Install this chart with `networkPolicy.signingClientNamespaces` set to the dv-pod's namespace.
+3. Fetch the generated certificate from the public port (see the install notes) and create the dv-pod's
+   Secret with `ca.crt`, `client.p12`, `client.p12.password` and `token`.
+4. Install `dv-pod` in `lock` mode with `validatorClient.externalSigner` set (URL, public key shares,
+   Secret name, the lock's fee recipient).
+
+There is no published image yet; build one from the dvtee repo's `signer/` with
+`cargo build --release --locked --features insecure-dev` on top of the repo's `signer/Dockerfile`.
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}

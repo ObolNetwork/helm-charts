@@ -1,0 +1,177 @@
+{{- if ne .Values.platform "insecure-dev" }}
+{{- fail "platform: only insecure-dev runs in a Kubernetes pod; a TEE signer runs in its own SEV-SNP guest." }}
+{{- end }}
+{{- $lock := required "clusterLock.configMap is required" .Values.clusterLock.configMap }}
+{{- $keys := required "keystores.secretName is required" .Values.keystores.secretName }}
+{{- $auth := required "auth.secretName is required (knownClients.txt and/or tokens.txt)" .Values.auth.secretName }}
+{{- if not (or .Values.auth.knownClients .Values.auth.tokens) }}
+{{- fail "auth: turn on knownClients and/or tokens; the signing API never runs open" }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "dvtee-signer.fullname" . }}
+  labels:
+    {{- include "dvtee-signer.labels" . | nindent 4 }}
+spec:
+  replicas: 1 # never more: each replica would keep its own slashing protection database
+  serviceName: {{ include "dvtee-signer.fullname" . }}-headless
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "dvtee-signer.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dvtee-signer.selectorLabels" . | nindent 8 }}
+      annotations:
+        dvtee.obol.org/insecure-dev: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        # dvtee reads every entry of --keystores-dir; a Secret volume also holds ..data symlinks, so copy the
+        # keystore files into a memory-backed directory first.
+        - name: copy-keystores
+          image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              umask 077
+              n=0
+              for f in /keystores-secret/keystore-*.json; do
+                [ -e "$f" ] || continue
+                b=$(basename "$f" .json)
+                [ -s "/keystores-secret/$b.txt" ] || { echo "missing $b.txt"; exit 1; }
+                cp "$f" "/keystores-secret/$b.txt" /keystores/
+                n=$((n + 1))
+              done
+              [ "$n" -gt 0 ] || { echo "no keystore-*.json in the keystores Secret"; exit 1; }
+              echo "copied $n keystore(s)"
+          volumeMounts:
+            - name: keystores-secret
+              mountPath: /keystores-secret
+              readOnly: true
+            - name: keystores
+              mountPath: /keystores
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+      containers:
+        - name: dvtee
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          args:
+            - serve
+            - --platform={{ .Values.platform }}
+            - --insecure-dev-root-key=/state/root.key
+            - --data-dir=/state/data
+            - --network={{ .Values.network }}
+            - --keystores-dir=/keystores
+            - --cluster-lock=/config/cluster-lock.json
+            - --listen=0.0.0.0:{{ .Values.service.port }}
+            - --public-listen=0.0.0.0:{{ .Values.service.publicPort }}
+            {{- if .Values.metricsPort }}
+            - --metrics-listen=0.0.0.0:{{ .Values.metricsPort }}
+            {{- end }}
+            {{- range (include "dvtee-signer.tlsSans" . | splitList ",") }}
+            - --tls-san={{ . }}
+            {{- end }}
+            {{- if .Values.auth.knownClients }}
+            - --tls-known-clients=/auth/knownClients.txt
+            {{- end }}
+            {{- if .Values.auth.tokens }}
+            - --auth-token-file=/auth/tokens.txt
+            {{- end }}
+            - --allow-voluntary-exits={{ .Values.allowVoluntaryExits }}
+            - --allow-deposits={{ .Values.allowDeposits }}
+            {{- with .Values.antiRollback }}
+            - --anti-rollback={{ . }}
+            {{- end }}
+            - --log-json
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          {{- with .Values.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: signing
+              containerPort: {{ .Values.service.port }}
+            - name: public
+              containerPort: {{ .Values.service.publicPort }}
+            {{- if .Values.metricsPort }}
+            - name: metrics
+              containerPort: {{ .Values.metricsPort }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /upcheck
+              port: public
+              scheme: HTTPS
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /upcheck
+              port: public
+              scheme: HTTPS
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: state
+              mountPath: /state
+            - name: keystores
+              mountPath: /keystores
+              readOnly: true
+            - name: cluster-lock
+              mountPath: /config
+              readOnly: true
+            - name: auth
+              mountPath: /auth
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: keystores-secret
+          secret:
+            secretName: {{ $keys }}
+            defaultMode: 0440
+        - name: keystores
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: cluster-lock
+          configMap:
+            name: {{ $lock }}
+            items:
+              - key: {{ .Values.clusterLock.key }}
+                path: cluster-lock.json
+        - name: auth
+          secret:
+            secretName: {{ $auth }}
+            defaultMode: 0440
+  volumeClaimTemplates:
+    - metadata:
+        name: state
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size | quote }}
+        {{- with .Values.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
