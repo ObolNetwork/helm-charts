@@ -1,5 +1,6 @@
 {{- $root := . -}}
 {{- include "dv-pod.validateValidatorClientType" . -}}
+{{- include "dv-pod.validateCharonV2Flags" . -}}
 {{- $mode := include "dv-pod.mode" . -}}
 {{- $runner := .Values.dkg.runner | default "charon" -}}
 {{- $runsDkg := include "dv-pod.runsDkg" . -}}
@@ -179,7 +180,7 @@ spec:
         # Runs `charon dkg` with the node's own charon image (same version as `charon run`), retrying until
         # every peer is online. Skipped once cluster-lock.json exists. Never deletes key material from /charon-data.
         - name: charon-dkg
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: {{ include "dv-pod.charonImage" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             runAsUser: 1000
@@ -597,7 +598,7 @@ spec:
         # Follows Obol reference: https://github.com/ObolNetwork/charon-distributed-validator-node/blob/main/prysm/run.sh
         {{- if and .Values.validatorClient.enabled (eq .Values.validatorClient.type "prysm") }}
         - name: prysm-wallet-import
-          image: {{ .Values.validatorClient.image.repository | default "gcr.io/prysmaticlabs/prysm/validator" }}:{{ .Values.validatorClient.image.tag | default "v7.3.2" }}
+          image: {{ .Values.validatorClient.image.repository | default "gcr.io/prysmaticlabs/prysm/validator" }}:{{ .Values.validatorClient.image.tag | default "v7.4.0" }}
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -690,7 +691,7 @@ spec:
         {{- if and .Values.validatorClient.enabled (eq .Values.validatorClient.type "nimbus") }}
         - name: nimbus-import
           # The import uses nimbus_beacon_node, which is only in the nimbus-eth2 image (not the VC image).
-          image: statusim/nimbus-eth2:{{ .Values.validatorClient.image.tag | default "multiarch-v26.10.2" }}
+          image: statusim/nimbus-eth2:{{ .Values.validatorClient.image.tag | default "multiarch-v26.11.2" }}
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -855,7 +856,7 @@ spec:
                 name: {{ .Values.charon.beaconNodeHeadersSecretName }}
                 key: {{ .Values.charon.beaconNodeHeadersSecretKey }}
           {{- end }}
-          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          image: {{ include "dv-pod.charonImage" . | quote }}
           name: {{ .Chart.Name }}
           {{- with .Values.containerSecurityContext }}
           securityContext:
@@ -925,7 +926,7 @@ spec:
         # Validator Client Container
         - name: validator-client
           {{- if eq .Values.validatorClient.type "lighthouse" }}
-          image: {{ .Values.validatorClient.image.repository | default "sigp/lighthouse" }}:{{ .Values.validatorClient.image.tag | default "v8.3.3" }}
+          image: {{ .Values.validatorClient.image.repository | default "sigp/lighthouse" }}:{{ .Values.validatorClient.image.tag | default (include "dv-pod.lighthouseDefaultTag" .) }}
           command:
             - lighthouse
             - validator_client
@@ -948,7 +949,7 @@ spec:
             - {{ . }}
             {{- end }}
           {{- else if eq .Values.validatorClient.type "teku" }}
-          image: {{ .Values.validatorClient.image.repository | default "consensys/teku" }}:{{ .Values.validatorClient.image.tag | default "26.10.3" }}
+          image: {{ .Values.validatorClient.image.repository | default "consensys/teku" }}:{{ .Values.validatorClient.image.tag | default "26.11.1" }}
           command:
             - /opt/teku/bin/teku
             - validator-client
@@ -976,7 +977,7 @@ spec:
             - {{ . }}
             {{- end }}
           {{- else if eq .Values.validatorClient.type "prysm" }}
-          image: {{ .Values.validatorClient.image.repository | default "gcr.io/prysmaticlabs/prysm/validator" }}:{{ .Values.validatorClient.image.tag | default "v7.3.2" }}
+          image: {{ .Values.validatorClient.image.repository | default "gcr.io/prysmaticlabs/prysm/validator" }}:{{ .Values.validatorClient.image.tag | default "v7.4.0" }}
           command:
             - /app/cmd/validator/validator
             - --beacon-rest-api-provider=http://localhost:3600
@@ -1008,7 +1009,7 @@ spec:
             - {{ . }}
             {{- end }}
           {{- else if eq .Values.validatorClient.type "nimbus" }}
-          image: {{ .Values.validatorClient.image.repository | default "statusim/nimbus-validator-client" }}:{{ .Values.validatorClient.image.tag | default "multiarch-v26.10.2" }}
+          image: {{ .Values.validatorClient.image.repository | default "statusim/nimbus-validator-client" }}:{{ .Values.validatorClient.image.tag | default "multiarch-v26.11.2" }}
           command:
             - /home/user/nimbus_validator_client
             - --beacon-node=http://localhost:3600
@@ -1027,7 +1028,7 @@ spec:
             - {{ . }}
             {{- end }}
           {{- else if eq .Values.validatorClient.type "lodestar" }}
-          image: {{ .Values.validatorClient.image.repository | default "chainsafe/lodestar" }}:{{ .Values.validatorClient.image.tag | default "v1.51.0" }}
+          image: {{ .Values.validatorClient.image.repository | default "chainsafe/lodestar" }}:{{ .Values.validatorClient.image.tag | default "v2.0.0" }}
           command:
             - node
             - /usr/app/packages/cli/bin/lodestar
