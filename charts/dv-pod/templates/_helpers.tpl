@@ -453,3 +453,43 @@ UDP (QUIC) listen port, parsed from the first charon.p2pUdpAddress entry ("" whe
 {{- regexFind "[0-9]+$" (first (splitList "," .)) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Charon image tag: .Values.image.tag if set, else the chart's pin for the network.
+Hoodi forks to Gloas at epoch 143616 (2026-12-15 19:12:24 UTC); every node of a
+hoodi cluster must run charon v2.0.0-rc5 or newer by then. Charon v2 is a release
+candidate meant for hoodi only, so other networks stay on v1.11.4.
+*/}}
+{{- define "dv-pod.charonImageTag" -}}
+{{- if .Values.image.tag -}}
+{{- .Values.image.tag -}}
+{{- else if eq .Values.network "hoodi" -}}
+v2.0.0-rc5
+{{- else -}}
+v1.11.4
+{{- end -}}
+{{- end -}}
+
+{{- define "dv-pod.charonImage" -}}
+{{- printf "%s:%s" .Values.image.repository (include "dv-pod.charonImageTag" .) -}}
+{{- end -}}
+
+{{/*
+Default Lighthouse VC tag: its first release that schedules hoodi's Gloas fork is a
+release candidate, so pin it on hoodi only.
+*/}}
+{{- define "dv-pod.lighthouseDefaultTag" -}}
+{{- if eq .Values.network "hoodi" -}}v8.4.0-rc.1{{- else -}}v8.3.3{{- end -}}
+{{- end -}}
+
+{{/*
+Charon v2 removed --p2p-allowlist and --p2p-denylist; charon refuses to start with them.
+*/}}
+{{- define "dv-pod.validateCharonV2Flags" -}}
+{{- if hasPrefix "v2." (include "dv-pod.charonImageTag" .) -}}
+{{- if or .Values.charon.p2pAllowlist .Values.charon.p2pDenylist -}}
+{{- fail "ERROR: charon.p2pAllowlist and charon.p2pDenylist were removed in charon v2 (used on hoodi from this chart version). Unset them." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
