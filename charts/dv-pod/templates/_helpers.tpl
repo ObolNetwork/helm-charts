@@ -457,14 +457,14 @@ UDP (QUIC) listen port, parsed from the first charon.p2pUdpAddress entry ("" whe
 {{/*
 Charon image tag: .Values.image.tag if set, else the chart's pin for the network.
 Hoodi forks to Gloas at epoch 143616 (2026-12-15 19:12:24 UTC); every node of a
-hoodi cluster must run charon v2.0.0-rc5 or newer by then. Charon v2 is a release
+hoodi cluster must run charon v2.0.0-rc5 or newer by then (pinned: rc6). Charon v2 is a release
 candidate meant for hoodi only, so other networks stay on v1.11.4.
 */}}
 {{- define "dv-pod.charonImageTag" -}}
 {{- if .Values.image.tag -}}
 {{- .Values.image.tag -}}
 {{- else if eq .Values.network "hoodi" -}}
-v2.0.0-rc5
+v2.0.0-rc6
 {{- else -}}
 v1.11.4
 {{- end -}}
