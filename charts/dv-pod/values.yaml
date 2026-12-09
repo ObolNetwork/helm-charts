@@ -408,8 +408,9 @@ image:
   repository: obolnetwork/charon
   pullPolicy: IfNotPresent
   # -- Charon image tag. Empty picks the chart's pin for the network: v2.0.0-rc6 on
-  # hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC), v1.11.4 elsewhere
-  # (charon v2 is a release candidate, for hoodi only).
+  # hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC) and on
+  # sepolia (already past Gloas, which charon v1 doesn't support), v1.11.4 on mainnet.
+  # A v1 tag on hoodi or sepolia fails the render.
   tag: ""
 
 # -- Credentials to fetch images from private registry
