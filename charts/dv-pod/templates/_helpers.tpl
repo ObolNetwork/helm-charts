@@ -493,15 +493,18 @@ release candidate, so pin it on hoodi only.
 Charon on hoodi and sepolia must be v2: a v1 tag there (typically an old image.tag kept
 by `helm upgrade --reuse-values` or a GitOps copy of the 0.24 defaults) can't follow
 Gloas. And charon v2 removed --p2p-allowlist/--p2p-denylist; it refuses to start with
-them. Only an explicit v1.x tag counts as v1, so digests and other tags are treated as v2.
+them. On hoodi and sepolia any tag that isn't v1.x (a digest, a commit tag) counts as v2;
+elsewhere only an explicit v2.x tag does, since a mainnet v1 image may use another tag.
 */}}
 {{- define "dv-pod.validateCharonV2Flags" -}}
 {{- $tag := include "dv-pod.charonImageTag" . -}}
 {{- $v1 := hasPrefix "v1." $tag -}}
-{{- if and $v1 (has .Values.network (list "hoodi" "sepolia")) -}}
+{{- $gloasNet := has .Values.network (list "hoodi" "sepolia") -}}
+{{- if and $v1 $gloasNet -}}
 {{- fail (printf "ERROR: %s needs charon v2 (v2.0.0-rc5 or newer on hoodi before its Gloas fork on 2026-12-15), but image.tag resolves to %s, likely kept by `helm upgrade --reuse-values`. Unset image.tag, or upgrade with --reset-then-reuse-values." .Values.network $tag) -}}
 {{- end -}}
-{{- if and (not $v1) (or .Values.charon.p2pAllowlist .Values.charon.p2pDenylist) -}}
+{{- $v2 := or (hasPrefix "v2." $tag) (and $gloasNet (not $v1)) -}}
+{{- if and $v2 (or .Values.charon.p2pAllowlist .Values.charon.p2pDenylist) -}}
 {{- fail "ERROR: charon.p2pAllowlist and charon.p2pDenylist were removed in charon v2 (the default on hoodi and sepolia). Unset them." -}}
 {{- end -}}
 {{- end -}}
