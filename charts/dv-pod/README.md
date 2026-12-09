@@ -2,7 +2,7 @@
 DV-Pod
 ===========
 
-![Version: 0.24.0](https://img.shields.io/badge/Version-0.24.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.11.4](https://img.shields.io/badge/AppVersion-1.11.4-informational?style=flat-square)
+![Version: 0.25.0](https://img.shields.io/badge/Version-0.25.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2.0.0-rc6](https://img.shields.io/badge/AppVersion-2.0.0--rc6-informational?style=flat-square)
 
 A Helm chart for deploying a single distributed validator pod consisting of a Charon middleware client and validator client.
 
@@ -157,7 +157,7 @@ With obol v0.19 or later, install it with `obol app`. That example becomes the a
 release and namespace are `dv-pod-<id>`:
 
 ```sh
-obol app install obol/dv-pod@0.24.0 --name dv-pod --id hoodi --set network=hoodi \
+obol app install obol/dv-pod@0.25.0 --name dv-pod --id hoodi --set network=hoodi \
   --set charon.operatorAddress=0xYOUR_OPERATOR_ADDRESS
 ```
 
@@ -268,6 +268,25 @@ at runtime and copies an existing identity into `<fullname>-enr-key` instead of 
   override it, keep charon non-root and without `CAP_SYS_ADMIN`, or it could unmount the tmpfs. `helm upgrade
   --reuse-values` keeps the old release's values, including the old `containerSecurityContext`; use
   `--reset-then-reuse-values` (Helm 3.14+) to pick up the new defaults.
+
+## Upgrading from chart < 0.25 (Hoodi Gloas)
+
+Hoodi forks to Gloas at epoch 143616 (2026-12-15 19:12:24 UTC). **Every node of a hoodi cluster must be on charon
+v2.0.0-rc5 or newer before then**, or it can't propose with upgraded nodes after the fork.
+
+- Charon: `image.tag` now defaults to empty and the chart picks the version for `network`: **v2.0.0-rc6 on hoodi**,
+  v1.11.4 elsewhere (charon v2 is a release candidate, for hoodi only). An explicit `image.tag` still wins.
+- Validator client defaults: Lighthouse **v8.4.0-rc.1 on hoodi** (v8.3.3 elsewhere); Teku 26.11.1, Lodestar v2.0.0,
+  Prysm v7.4.0 and Nimbus v26.11.2 everywhere. These are the first releases that schedule Gloas on hoodi.
+- **`helm upgrade --reuse-values` keeps the old `image.tag: v1.11.4`**, so a hoodi release upgraded that way stays
+  on charon v1. Use `--reset-then-reuse-values` (Helm 3.14+), or set `--set image.tag=v2.0.0-rc6` explicitly. `obol
+  app` stores only your overrides, so `obol app upgrade` picks up the new default unless you pinned `image.tag`.
+- Charon v2 removed `--p2p-allowlist` / `--p2p-denylist`: unset `charon.p2pAllowlist` / `charon.p2pDenylist`, or the
+  chart refuses to render with charon v2.
+- After the fork, charon v2 hands fee recipients, gas limit and builders to the validator client through its signed
+  proposer config (`charon alpha validator config`). The chart doesn't wire that in yet: the cluster proposes local
+  blocks only. With `charon.builderApi` on (the default), charon logs a warning about missing proposer-config
+  builders.
 
 ## Upgrading from chart < 0.24
 
