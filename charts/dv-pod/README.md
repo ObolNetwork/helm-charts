@@ -584,7 +584,8 @@ The command removes the Kubernetes components associated with the chart and dele
 | fullnameOverride | string | `""` | Provide a name to substitute for the full names of resources |
 | global | object | `{"annotations":{}}` | Global configuration that can be referenced across the chart Used for test configurations and shared settings |
 | global.annotations | object | `{}` | Global annotations applied to resources |
-| image | object | `{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon","tag":"v1.11.4"}` | Charon image repository, pull policy, and tag version |
+| image | object | `{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon","tag":""}` | Charon image repository, pull policy, and tag version |
+| image.tag | string | `""` | Charon image tag. Empty picks the chart's pin for the network: v2.0.0-rc6 on hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC), v1.11.4 elsewhere (charon v2 is a release candidate, for hoodi only). |
 | imagePullSecrets | list | `[]` | Credentials to fetch images from private registry # ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/ |
 | initContainerResources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the busybox init containers that prepare the validator data directory and copy key shares (`prepare-validator-data`, `import-keystores`). The Prysm and Nimbus import init containers use `validatorClient.resources`. |
 | livenessProbe | object | `{"enabled":false,"httpGet":{"path":"/livez","port":3620},"initialDelaySeconds":10,"periodSeconds":5}` | Configure liveness probes # ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/ |
