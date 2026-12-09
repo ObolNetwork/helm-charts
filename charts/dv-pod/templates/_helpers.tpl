@@ -43,9 +43,7 @@ Common labels
 {{- define "dv-pod.labels" -}}
 helm.sh/chart: {{ include "dv-pod.chart" . }}
 {{ include "dv-pod.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
+app.kubernetes.io/version: {{ include "dv-pod.charonVersionLabel" . | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
@@ -457,17 +455,26 @@ UDP (QUIC) listen port, parsed from the first charon.p2pUdpAddress entry ("" whe
 {{/*
 Charon image tag: .Values.image.tag if set, else the chart's pin for the network.
 Hoodi forks to Gloas at epoch 143616 (2026-12-15 19:12:24 UTC); every node of a
-hoodi cluster must run charon v2.0.0-rc5 or newer by then (pinned: rc6). Charon v2 is a release
-candidate meant for hoodi only, so other networks stay on v1.11.4.
+hoodi cluster must run charon v2.0.0-rc5 or newer by then (pinned: rc6). Sepolia
+has already forked to Gloas, which charon v1 doesn't support, so it gets the same
+pin. Charon v2 is a release candidate, so mainnet stays on v1.11.4.
 */}}
 {{- define "dv-pod.charonImageTag" -}}
 {{- if .Values.image.tag -}}
 {{- .Values.image.tag -}}
-{{- else if eq .Values.network "hoodi" -}}
+{{- else if has .Values.network (list "hoodi" "sepolia") -}}
 v2.0.0-rc6
 {{- else -}}
 v1.11.4
 {{- end -}}
+{{- end -}}
+
+{{/*
+app.kubernetes.io/version: the charon version actually deployed (the tag without a
+leading v or a @digest; at most 63 label characters).
+*/}}
+{{- define "dv-pod.charonVersionLabel" -}}
+{{- (include "dv-pod.charonImageTag" .) | splitList "@" | first | trimPrefix "v" | trunc 63 | trimSuffix "-" | trimSuffix "." -}}
 {{- end -}}
 
 {{- define "dv-pod.charonImage" -}}
@@ -483,13 +490,19 @@ release candidate, so pin it on hoodi only.
 {{- end -}}
 
 {{/*
-Charon v2 removed --p2p-allowlist and --p2p-denylist; charon refuses to start with them.
+Charon on hoodi and sepolia must be v2: a v1 tag there (typically an old image.tag kept
+by `helm upgrade --reuse-values` or a GitOps copy of the 0.24 defaults) can't follow
+Gloas. And charon v2 removed --p2p-allowlist/--p2p-denylist; it refuses to start with
+them. Only an explicit v1.x tag counts as v1, so digests and other tags are treated as v2.
 */}}
 {{- define "dv-pod.validateCharonV2Flags" -}}
-{{- if hasPrefix "v2." (include "dv-pod.charonImageTag" .) -}}
-{{- if or .Values.charon.p2pAllowlist .Values.charon.p2pDenylist -}}
-{{- fail "ERROR: charon.p2pAllowlist and charon.p2pDenylist were removed in charon v2 (used on hoodi from this chart version). Unset them." -}}
+{{- $tag := include "dv-pod.charonImageTag" . -}}
+{{- $v1 := hasPrefix "v1." $tag -}}
+{{- if and $v1 (has .Values.network (list "hoodi" "sepolia")) -}}
+{{- fail (printf "ERROR: %s needs charon v2 (v2.0.0-rc5 or newer on hoodi before its Gloas fork on 2026-12-15), but image.tag resolves to %s, likely kept by `helm upgrade --reuse-values`. Unset image.tag, or upgrade with --reset-then-reuse-values." .Values.network $tag) -}}
 {{- end -}}
+{{- if and (not $v1) (or .Values.charon.p2pAllowlist .Values.charon.p2pDenylist) -}}
+{{- fail "ERROR: charon.p2pAllowlist and charon.p2pDenylist were removed in charon v2 (the default on hoodi and sepolia). Unset them." -}}
 {{- end -}}
 {{- end -}}
 
