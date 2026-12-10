@@ -423,7 +423,59 @@ spec:
               # Determine validator client type
               VC_TYPE="{{ .Values.validatorClient.type }}"
               echo "Validator client type: $VC_TYPE"
-              
+              {{- with .Values.validatorClient.externalSigner }}
+              {{- if .enabled }}
+
+              # Remote signing: no keystores in this pod. Rewrite the definitions on every start, so a changed
+              # URL, key list or credential takes effect. Local keystores left from an earlier setup are removed
+              # only after the new definitions are written, so a failure here leaves the old setup intact.
+              echo "Remote signer: writing web3signer validator definitions"
+              mkdir -p /validator-data/validators
+              URL={{ .url | quote }}
+              if [ -s /external-signer/token ]; then
+                TOKEN=$(cat /external-signer/token)
+                # The token goes into the URL's userinfo, so it must not need escaping there.
+                case "$TOKEN" in
+                  *[!A-Za-z0-9._~-]*)
+                    echo "ERROR: the token in the external-signer Secret may only contain A-Z a-z 0-9 . _ ~ -"
+                    exit 1
+                    ;;
+                esac
+                URL="${URL%%://*}://vc:${TOKEN}@${URL#*://}"
+              fi
+              P12_PASSWORD=""
+              if [ -s /external-signer/client.p12 ]; then
+                # YAML single-quoted scalar: a literal ' is written as ''.
+                P12_PASSWORD=$(sed "s/'/''/g" /external-signer/client.p12.password 2>/dev/null || true)
+              fi
+              DEFS=/validator-data/validators/validator_definitions.yml
+              umask 077
+              echo "---" > "$DEFS.tmp"
+              {{- range .publicKeys }}
+              cat >> "$DEFS.tmp" <<EOF
+              - enabled: true
+                voting_public_key: "{{ . | lower }}"
+                type: web3signer
+                url: "$URL"
+                root_certificate_path: /external-signer/ca.crt
+                request_timeout_ms: {{ $.Values.validatorClient.externalSigner.requestTimeoutMs | int }}
+              {{- with $.Values.validatorClient.externalSigner.feeRecipient }}
+                suggested_fee_recipient: "{{ . }}"
+              {{- end }}
+              EOF
+              if [ -s /external-signer/client.p12 ]; then
+                echo "  client_identity_path: /external-signer/client.p12" >> "$DEFS.tmp"
+                echo "  client_identity_password: '$P12_PASSWORD'" >> "$DEFS.tmp"
+              fi
+              {{- end }}
+              rm -f /validator-data/validators/keystore-*.json
+              rm -rf /validator-data/secrets
+              mv "$DEFS.tmp" "$DEFS"
+              echo "Wrote {{ len .publicKeys }} remote-signer definition(s) for {{ .url }}"
+              exit 0
+              {{- end }}
+              {{- end }}
+
               # Check if keystores already exist in validator-data
               if [ "$VC_TYPE" = "lighthouse" ] && [ -f /validator-data/validators/validator_definitions.yml ]; then
                 echo "Lighthouse validator_definitions.yml already exists, skipping import"
@@ -590,6 +642,11 @@ spec:
               readOnly: true
             - name: validator-data
               mountPath: /validator-data
+            {{- if .Values.validatorClient.externalSigner.enabled }}
+            - name: external-signer
+              mountPath: /external-signer
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.initContainerResources | nindent 12 }}
 
@@ -1069,6 +1126,11 @@ spec:
               readOnly: true
             - name: validator-data
               mountPath: /validator-data
+            {{- if .Values.validatorClient.externalSigner.enabled }}
+            - name: external-signer
+              mountPath: /external-signer
+              readOnly: true
+            {{- end }}
           {{- with .Values.validatorClient.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -1116,6 +1178,13 @@ spec:
         - name: validator-keystores
           secret:
             secretName: {{ .Values.validatorClient.keystores.secretName }}
+        {{- end }}
+        {{- if .Values.validatorClient.externalSigner.enabled }}
+        # Signer trust and client credentials for remote signing (validatorClient.externalSigner)
+        - name: external-signer
+          secret:
+            secretName: {{ required "validatorClient.externalSigner.secretName is required" .Values.validatorClient.externalSigner.secretName }}
+            defaultMode: 0440
         {{- end }}
         {{- if not .Values.persistence.enabled }}
         # If persistence is disabled, use an emptyDir for charon-data.
