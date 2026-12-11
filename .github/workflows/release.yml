@@ -60,6 +60,8 @@ jobs:
   deploy-metadata:
     needs: release
     runs-on: ubuntu-latest
+    # GPG_PRIVATE_KEY is in this environment. Only main can use it.
+    environment: production
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
