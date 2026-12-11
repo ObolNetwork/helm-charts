@@ -159,19 +159,6 @@ jobs:
             echo "Secret charon-cluster-${i}-charon-enr-private-key created"
           done
 
-      - name: Create validator-keys Secret
-        env:
-          VALIDATOR_KEYSTORE_0_JSON: ${{ secrets.VALIDATOR_KEYSTORE_0_JSON }}
-          VALIDATOR_KEYSTORE_0_TXT: ${{ secrets.VALIDATOR_KEYSTORE_0_TXT }}
-        run: |
-          echo "Creating secret validator-keys ..."
-
-          kubectl create secret generic validator-keys \
-            --from-literal=keystore-0.json="$VALIDATOR_KEYSTORE_0_JSON" \
-            --from-literal=keystore-0.txt="$VALIDATOR_KEYSTORE_0_TXT"
-
-          echo "Secret validator-keys created"
-
       - name: Lint and validate all Helm charts
         run: |
           # Charts that can run standalone in kind (no external deps)
