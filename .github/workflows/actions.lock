@@ -10,16 +10,16 @@ workflows:
     '.github/workflows/lint.yml':
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-python@v6.2.0'
-        - 'azure/setup-helm@v5.0.0'
+        - 'azure/setup-helm@v5.1.0'
         - 'pre-commit/action@v3.0.1'
     '.github/workflows/release.yml':
         - 'actions/checkout@v6.0.2'
-        - 'azure/setup-helm@v5.0.0'
+        - 'azure/setup-helm@v5.1.0'
         - 'helm/chart-releaser-action@v1.7.0'
         - 'peaceiris/actions-gh-pages@v4.0.0'
     '.github/workflows/test.yml':
         - 'actions/checkout@v6.0.2'
-        - 'azure/setup-helm@v5.0.0'
+        - 'azure/setup-helm@v5.1.0'
         - 'helm/kind-action@v1.15.1'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
@@ -57,9 +57,9 @@ dependencies:
         commit: 'sha1-a309ff8b426b58ec0e2a45f0f869d46889d02405'
         owner_id: 44036562
         repo_id: 192625525
-    'azure/setup-helm@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-dda3372f752e03dde6b3237bc9431cdc2f7a02a2'
+    'azure/setup-helm@v5.1.0':
+        ref: 'v5.1.0'
+        commit: 'sha1-2f5e7bc67f1f9972ab16657bb795f36d8f04de0e'
         owner_id: 6844498
         repo_id: 210310251
     'github/gh-actions-lock@verify/v0.5.1':
