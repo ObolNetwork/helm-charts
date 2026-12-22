@@ -361,6 +361,27 @@ Validate validator client type
 {{- if not (has $currentType $validTypes) -}}
 {{- fail (printf "ERROR: Invalid validator client type '%s'. Valid options are: %s" $currentType (join ", " $validTypes)) -}}
 {{- end -}}
+{{- with .Values.validatorClient.externalSigner -}}
+{{- if .enabled -}}
+{{- if ne $currentType "lighthouse" -}}
+{{- fail (printf "ERROR: validatorClient.externalSigner supports validatorClient.type=lighthouse only (got '%s')." $currentType) -}}
+{{- end -}}
+{{- if not (hasPrefix "https://" .url) -}}
+{{- fail "ERROR: validatorClient.externalSigner.url must be an https:// URL." -}}
+{{- end -}}
+{{- if not .publicKeys -}}
+{{- fail "ERROR: validatorClient.externalSigner.publicKeys must list this node's public key shares." -}}
+{{- end -}}
+{{- range .publicKeys -}}
+{{- if not (regexMatch "^0x[0-9a-fA-F]{96}$" (toString .)) -}}
+{{- fail (printf "ERROR: validatorClient.externalSigner.publicKeys entry %q is not a 0x-prefixed 48-byte BLS public key." (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- if not .secretName -}}
+{{- fail "ERROR: validatorClient.externalSigner.secretName is required (it holds ca.crt)." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

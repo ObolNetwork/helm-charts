@@ -1,0 +1,14 @@
+mode: lock
+network: hoodi
+configMaps:
+  clusterLock: cluster-lock
+charon:
+  beaconNodeEndpoints: ["http://beacon:5052"]
+validatorClient:
+  type: lighthouse
+  externalSigner:
+    enabled: true
+    url: https://dvtee-signer.dvtee.svc.cluster.local:9000
+    publicKeys: ["0x81b4abd68db2905351f95ad85855d2271f81934feac1aa21b4a4b80f0232539cf61933795dcf0ac7372a15429ac7ddfc"]
+    secretName: dvtee-client
+    feeRecipient: "0x000000000000000000000000000000000000dEaD"
