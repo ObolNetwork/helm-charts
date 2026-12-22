@@ -475,6 +475,15 @@ spec:
               exit 0
               {{- end }}
               {{- end }}
+              {{- if not .Values.validatorClient.externalSigner.enabled }}
+
+              # Remote signing was turned off: its definitions point at Secret files that are no longer
+              # mounted, and its setup removed the local keystores. Drop them so the import below runs again.
+              if [ "$VC_TYPE" = "lighthouse" ] && grep -q 'type: web3signer' /validator-data/validators/validator_definitions.yml 2>/dev/null; then
+                echo "externalSigner is off: removing the remote-signer validator definitions"
+                rm -f /validator-data/validators/validator_definitions.yml
+              fi
+              {{- end }}
 
               # Check if keystores already exist in validator-data
               if [ "$VC_TYPE" = "lighthouse" ] && [ -f /validator-data/validators/validator_definitions.yml ]; then
@@ -1179,7 +1188,7 @@ spec:
           secret:
             secretName: {{ .Values.validatorClient.keystores.secretName }}
         {{- end }}
-        {{- if .Values.validatorClient.externalSigner.enabled }}
+        {{- if and .Values.validatorClient.enabled .Values.validatorClient.externalSigner.enabled }}
         # Signer trust and client credentials for remote signing (validatorClient.externalSigner)
         - name: external-signer
           secret:
