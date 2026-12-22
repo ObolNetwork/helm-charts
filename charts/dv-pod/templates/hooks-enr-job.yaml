@@ -141,7 +141,7 @@ spec:
             {{- toYaml .Values.charon.enr.generate.resources | nindent 12 }}
       containers:
         - name: charon-key-generator
-          image: {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+          image: {{ include "dv-pod.charonImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
             - /bin/sh

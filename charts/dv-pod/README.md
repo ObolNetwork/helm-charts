@@ -2,7 +2,7 @@
 DV-Pod
 ===========
 
-![Version: 0.24.0](https://img.shields.io/badge/Version-0.24.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.11.4](https://img.shields.io/badge/AppVersion-1.11.4-informational?style=flat-square)
+![Version: 0.25.0](https://img.shields.io/badge/Version-0.25.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2.0.0-rc6](https://img.shields.io/badge/AppVersion-2.0.0--rc6-informational?style=flat-square)
 
 A Helm chart for deploying a single distributed validator pod consisting of a Charon middleware client and validator client.
 
@@ -157,7 +157,7 @@ With obol v0.19 or later, install it with `obol app`. That example becomes the a
 release and namespace are `dv-pod-<id>`:
 
 ```sh
-obol app install obol/dv-pod@0.24.0 --name dv-pod --id hoodi --set network=hoodi \
+obol app install obol/dv-pod@0.25.0 --name dv-pod --id hoodi --set network=hoodi \
   --set charon.operatorAddress=0xYOUR_OPERATOR_ADDRESS
 ```
 
@@ -268,6 +268,28 @@ at runtime and copies an existing identity into `<fullname>-enr-key` instead of 
   override it, keep charon non-root and without `CAP_SYS_ADMIN`, or it could unmount the tmpfs. `helm upgrade
   --reuse-values` keeps the old release's values, including the old `containerSecurityContext`; use
   `--reset-then-reuse-values` (Helm 3.14+) to pick up the new defaults.
+
+## Upgrading from chart < 0.25 (Hoodi Gloas)
+
+Hoodi forks to Gloas at epoch 143616 (2026-12-15 19:12:24 UTC). **Every node of a hoodi cluster must be on charon
+v2.0.0-rc5 or newer before then**, or it can't propose with upgraded nodes after the fork.
+
+- Charon: `image.tag` now defaults to empty and the chart picks the version for `network`: **v2.0.0-rc6 on hoodi
+  and sepolia** (sepolia is already past Gloas, which charon v1 doesn't support), v1.11.4 on mainnet (charon v2 is
+  a release candidate). An explicit `image.tag` still wins, but a v1 tag on hoodi or sepolia fails the render.
+- Validator client defaults: Lighthouse **v8.4.0-rc.1 on hoodi** (v8.3.3 elsewhere); Teku 26.11.1, Lodestar v2.0.0,
+  Prysm v7.4.0 and Nimbus v26.11.2 everywhere. These are the first releases that schedule Gloas on hoodi.
+- **`helm upgrade --reuse-values` keeps the old `image.tag: v1.11.4`.** On hoodi or sepolia the render then fails
+  with an error instead of quietly staying on charon v1. Use `--reset-then-reuse-values` (Helm 3.14+), or
+  `--set image.tag=v2.0.0-rc6`. `obol app` stores only your overrides, so `obol app upgrade` picks up the new
+  default unless you pinned `image.tag`.
+- The `app.kubernetes.io/version` label now reports the charon version actually deployed.
+- Charon v2 removed `--p2p-allowlist` / `--p2p-denylist`: unset `charon.p2pAllowlist` / `charon.p2pDenylist`, or the
+  chart refuses to render with charon v2.
+- After the fork, charon v2 hands fee recipients, gas limit and builders to the validator client through its signed
+  proposer config (`charon alpha validator config`). The chart doesn't wire that in yet: the cluster proposes local
+  blocks only. With `charon.builderApi` on (the default), charon logs a warning about missing proposer-config
+  builders.
 
 ## Upgrading from chart < 0.24
 
@@ -584,7 +606,8 @@ The command removes the Kubernetes components associated with the chart and dele
 | fullnameOverride | string | `""` | Provide a name to substitute for the full names of resources |
 | global | object | `{"annotations":{}}` | Global configuration that can be referenced across the chart Used for test configurations and shared settings |
 | global.annotations | object | `{}` | Global annotations applied to resources |
-| image | object | `{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon","tag":"v1.11.4"}` | Charon image repository, pull policy, and tag version |
+| image | object | `{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon","tag":""}` | Charon image repository, pull policy, and tag version |
+| image.tag | string | `""` | Charon image tag. Empty picks the chart's pin for the network: v2.0.0-rc6 on hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC) and on sepolia (already past Gloas, which charon v1 doesn't support), v1.11.4 on mainnet. A v1 tag on hoodi or sepolia fails the render. |
 | imagePullSecrets | list | `[]` | Credentials to fetch images from private registry # ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/ |
 | initContainerResources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the busybox init containers that prepare the validator data directory and copy key shares (`prepare-validator-data`, `import-keystores`). The Prysm and Nimbus import init containers use `validatorClient.resources`. |
 | livenessProbe | object | `{"enabled":false,"httpGet":{"path":"/livez","port":3620},"initialDelaySeconds":10,"periodSeconds":5}` | Configure liveness probes # ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/ |
