@@ -55,7 +55,7 @@ jobs:
       matrix: ${{fromJson(needs.fetch-versions.outputs.matrix)}}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6.0.2
+        uses: actions/checkout@v7.0.1
 
       - name: Set up kind
         uses: helm/kind-action@v1.15.1

@@ -8,24 +8,24 @@ workflows:
     '.github/workflows/label-issues.yml':
         - 'actions/github-script@v9.0.0'
     '.github/workflows/lint.yml':
-        - 'actions/checkout@v6.0.2'
+        - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v6.2.0'
         - 'azure/setup-helm@v5.0.0'
         - 'pre-commit/action@v3.0.1'
     '.github/workflows/release.yml':
-        - 'actions/checkout@v6.0.2'
+        - 'actions/checkout@v7.0.1'
         - 'azure/setup-helm@v5.0.0'
         - 'helm/chart-releaser-action@v1.7.0'
         - 'peaceiris/actions-gh-pages@v4.0.0'
     '.github/workflows/test.yml':
-        - 'actions/checkout@v6.0.2'
+        - 'actions/checkout@v7.0.1'
         - 'azure/setup-helm@v5.0.0'
         - 'helm/kind-action@v1.15.1'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
         - 'github/gh-actions-lock@verify/v0.5.1'
     '.github/workflows/version-bump.yml':
-        - 'actions/checkout@v6.0.2'
+        - 'actions/checkout@v7.0.1'
 dependencies:
     'actions/add-to-project@v1.0.2':
         ref: 'v1.0.2'
@@ -37,11 +37,6 @@ dependencies:
         commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
         owner_id: 44036562
         repo_id: 215566462
-    'actions/checkout@v6.0.2':
-        ref: 'v6.0.2'
-        commit: 'sha1-de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        owner_id: 44036562
-        repo_id: 197814629
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
