@@ -8,7 +8,7 @@ For the simpler Docker Compose launcher, see `ObolNetwork/charon-distributed-val
 
 | Chart | Version | App | Purpose |
 |-------|---------|-----|---------|
-| **`dv-pod`** ⭐ | 0.25.0 | Charon 2.0.0-rc6 on hoodi and sepolia, 1.11.4 on mainnet | **Flagship.** Single DV node: Charon + VC, with automatic DKG orchestration. The default recommendation for "run a DV on k8s". |
+| **`dv-pod`** ⭐ | 0.26.0 | Charon 2.0.0 on every network | **Flagship.** Single DV node: Charon + VC, with automatic DKG orchestration. The default recommendation for "run a DV on k8s". |
 | `obol-app` | 0.1.1 | latest | General-purpose "run any Docker image on the [Obol Stack](https://obol.org/stack)" chart. Not DV-specific — the Stack's generic service-deploy mechanism. |
 | `charon` | 0.7.1 | 1.11.3 | Standalone Charon middleware (no VC). For bespoke stacks that wire their own VC. |
 | `charon-cluster` | 0.6.1 | 1.11.3 | Multiple Charon instances in one release. Intended for test/local setups; **not** the production-operator path. |
@@ -80,7 +80,7 @@ For DV workloads keep using `dv-pod`; for everything else on the Stack (agents, 
 
 ## Versioning
 
-`dv-pod` ships with `appVersion: 1.11.4` (current Charon release at time of writing); `charon`, `charon-cluster` and `charon-relay` with `1.11.3`. Bump `charon.image.tag` in values, or let the chart track its pinned appVersion. Chart versions (SemVer) are independent of appVersion.
+`dv-pod` ships with `appVersion: 2.0.0` (Gloas-ready; every node must run it before mainnet Gloas, 2027-01-26), and its validator client takes its settings from charon's proposer config (`vc-files` container); `charon`, `charon-cluster` and `charon-relay` with `1.11.3`. Bump `charon.image.tag` in values, or let the chart track its pinned appVersion. Chart versions (SemVer) are independent of appVersion.
 
 ## Development
 

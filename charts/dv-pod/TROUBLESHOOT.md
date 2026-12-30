@@ -21,8 +21,9 @@ After a successful Distributed Key Generation (DKG) ceremony, you may need to re
    - `<pod-name>` - The dv-pod pod name (e.g., `<release-name>-0`)
 
    Use `-c validator-client`, not `-c dv-pod`: the charon container can't see `validator_keys/`, so a copy from it
-   has no key shares. With `validatorClient.enabled: false`, or the Prysm validator client (its image has no
-   `tar`, which `kubectl cp` needs), use the short-lived pod in the README's "Backing up charon-data" section.
+   has no key shares. With the Prysm validator client (its image has no `tar`, which `kubectl cp` needs), use
+   `-c vc-files`. With `validatorClient.enabled: false`, use the short-lived pod in the README's "Backing up
+   charon-data" section.
 
 3. **Verify the recovery:**
    ```bash
@@ -64,6 +65,40 @@ After recovery, you can share the relevant files with your cluster peers:
 Since chart 0.23 the charon container (`dv-pod`) sees an empty `/charon-data/validator_keys`, so commands that need
 the key shares (`charon exit sign`, `charon edit …`) fail through `kubectl exec -c dv-pod`. Run them from a backup
 copy of `charon-data` (see "Recovering .charon Directory After DKG" above) with a local charon of the same version.
+
+## Charon v2, the proposer config and the validator client
+
+- **Render fails with "charon v1 can't follow the Gloas fork"**: `image.tag` is a v1 tag, usually kept by
+  `helm upgrade --reuse-values`. Unset it (the chart pins v2.0.0) or upgrade with `--reset-then-reuse-values`.
+- **Render fails on `charon.p2pAllowlist` / `p2pDenylist`**: charon v2 removed them. Unset them.
+- **The validator client logs "Waiting for the vc-files container"**: on the first start of charon v2 there is
+  no proposer config yet; charon writes `/charon-data/vc-config/proposer-config.json` once it reaches its beacon
+  node, then `vc-files` writes the validator client's files. Check `kubectl logs <pod> -c dv-pod` (beacon node
+  reachable and synced?) and `kubectl logs <pod> -c vc-files`.
+- **The validator client exits with "wrote no keys and proposer settings"**: `vc-files` failed and there is no
+  earlier import to fall back on. `kubectl logs <pod> -c vc-files` names the cause: no `keystore-*.json` (with
+  `validatorClient.keystores.secretName`, the Secret must hold `keystore-N.json` and `keystore-N.txt` pairs), or a
+  proposer config the client can't take. With an earlier import, the validator client logs a warning and starts
+  with that instead.
+- **A proposer config change isn't applied by the validator client**: it reads its settings only on start.
+  Restart the pod (`kubectl delete pod <pod>`); `vc-files` then writes them again from the current file.
+  `kubectl exec <pod> -c dv-pod -- charon alpha proposer` shows the revision charon uses.
+- **A revision agreed under chart 0.25 is gone**: chart 0.25 let charon keep the proposer config inside its
+  container, so a restart lost it, and charon fell back to an unsigned revision 0. If the revision was published
+  to the Obol API, fetch it into this node's file, then restart the pod:
+  `kubectl exec <pod> -c dv-pod -- charon alpha proposer fetch`. Otherwise run `charon alpha proposer edit` again
+  with the other operators. A cluster that ran its DKG with charon v2 under this chart already has the signed file
+  from the DKG, which 0.26 now uses.
+- **Charon exits with "proposer config file belongs to another cluster"**: the lock changed (a `charon edit`
+  ceremony, or another `configMaps.clusterLock`) but `/charon-data/vc-config/proposer-config.json` is the old
+  cluster's. Put the `vc-config/proposer-config.json` from the edit's output directory in its place (or remove the
+  file to have charon write revision 0 from the new lock), using a short-lived pod that mounts the
+  `charon-data-<pod>` PVC read-write on the same node, as in the README's "Backing up charon-data" section.
+- **Lodestar refuses to start over trusted payments**: its `vc-flags.txt` lacks `--allowDangerousTrustedPayments`,
+  which charon adds whenever the builder maximum execution payment is above 0. Restart the pod so `vc-files`
+  writes the flags from the current proposer config.
+- **The validator client rejects a duplicate flag**: `validatorClient.config.extraArgs` repeats a flag from
+  `vc-flags.txt` (`--distributed`, builder or fee recipient flags). Remove it from `extraArgs`.
 
 ## DKG and identity
 

@@ -106,8 +106,37 @@ charon:
   # The Builder API must also be enabled on your beacon node client(s).
   # The Beacon node must either be connected to a mev sidecar or a mev relay to access the builder network.
   # More documentation about MEV can be found [here](https://docs.obol.org/advanced-and-troubleshooting/advanced/enable-mev).
+  # Before the Gloas fork the proposer config holds no builders, so this also enables builder proposals on the
+  # validator client (`charon alpha validator config --builder-api`). From the fork the proposer config's builders
+  # apply instead (see `charon.proposerConfig`).
   # Accepts a boolean; the strings "true"/"false" from older values files are still understood.
   builderApi: true
+
+  # -- Seeds for the cluster's proposer config (fee recipients, gas limit and builders the validator client uses
+  # from the Gloas fork onwards), passed to `charon run` as its `--proposer-config-*` flags. Unset (the default),
+  # charon's defaults apply: gas limit 200000000, no builders, boost factor 100.
+  # They only seed revision 0, the unsigned file charon writes when it starts without one, for a cluster lock older
+  # than v1.12 (a v1.12+ lock carries its own gas limit and builders, and its DKG writes a signed file). Once the
+  # cluster agrees on a revision with `charon alpha proposer edit`, they are ignored.
+  # They MUST be identical on every node of the cluster.
+  # The file lives at /charon-data/vc-config/proposer-config.json; the vc-files container turns it into the
+  # validator client's settings each time the pod starts.
+  proposerConfig:
+    # -- Builder API URLs to request execution payload bids from directly (`--proposer-config-builder-urls`), at most 32.
+    builderUrls: []
+    # -- (int) Preferred target gas limit (`--proposer-config-gas-limit`). Null: charon's default, 200000000.
+    gasLimit: null
+    # -- (int) Minimum builder bid in gwei (`--proposer-config-builder-min-bid`). Needs builderUrls. Null: 0.
+    builderMinBid: null
+    # -- (int) Percentage applied to builder bids against the local payload (`--proposer-config-builder-boost-factor`).
+    # Needs builderUrls. Null: 100.
+    builderBoostFactor: null
+    # -- (int) Maximum execution layer payment in gwei counted when valuing a builder bid
+    # (`--proposer-config-builder-max-execution-payment`). Needs builderUrls. Null: 0, trustless bids only, which
+    # counts none of a relay's payment: relays bid trusted payments. "18446744073709551615" (quoted: Helm can't hold
+    # it as a number) is uncapped. Above 0, Lodestar gets `--allowDangerousTrustedPayments` (written to its
+    # vc-flags.txt by charon).
+    builderMaxExecutionPayment: null
 
   # -- Minimum feature set to enable by default: alpha, beta, or stable. Warning: modify at own risk. (default "stable")
   featureSet: "stable"
@@ -171,7 +200,7 @@ charon:
   p2pTcpAddress: "0.0.0.0:3610"
 
   # -- Comma-separated list of listening UDP addresses (ip and port) for libp2p QUIC traffic, e.g. "0.0.0.0:3610".
-  # Empty (default) disables UDP. QUIC is an alpha feature in charon v1.11: also set `featureSetEnable: quic`.
+  # Empty (default) disables UDP. QUIC is an alpha feature: also set `featureSetEnable: quic`.
   # Adds a `p2p-udp` container port (and a UDP port on `p2pService`) on the parsed port.
   p2pUdpAddress: ""
 
@@ -335,7 +364,10 @@ validatorClient:
   type: "lighthouse"
 
   # -- Image configuration for validator client
-  # Repository and tag will be auto-selected based on validator client type if not specified
+  # Repository and tag will be auto-selected based on validator client type if not specified:
+  # sigp/lighthouse:v9.0.0, consensys/teku:26.12.1, gcr.io/prysmaticlabs/prysm/validator:v7.5.0,
+  # statusim/nimbus-validator-client:multiarch-v26.12.1, chainsafe/lodestar:v2.1.1 (the first stable releases
+  # that schedule Gloas on mainnet). The start script needs a /bin/sh in the image.
   image:
     repository: ""
     tag: ""
@@ -346,11 +378,11 @@ validatorClient:
     # -- Graffiti to include in proposed blocks
     # Leaving it unset will result in charon defaults.
     graffiti: ""
-    # -- Network configuration for validator client (e.g., mainnet, sepolia)
-    # Used by some validator clients like Teku for network-specific configuration
+    # -- Unused: validator clients take `network`.
     network: ""
-    # -- Additional CLI arguments passed to the validator client (regardless of type)
-    # (the minimum required mev flags are automatically included when you set .Values.charon.builderApi to true)
+    # -- Additional CLI arguments passed to the validator client (regardless of type).
+    # Don't pass fee recipient, gas limit, builder or distributed-validator flags: the validator client gets them
+    # from charon's proposer config (its settings files and vc-flags.txt), and a duplicate can stop it.
     extraArgs: []
 
     # -- Configuration for the prysm validator client specifically
@@ -361,13 +393,37 @@ validatorClient:
       extraArgs: []
 
   # -- Resource limits and requests for validator client
+  # Its data (keys, slashing protection DB) is on the validator-data PVC; ephemeral-storage covers the container's
+  # writable layer and logs.
   resources:
     limits:
       cpu: 1000m
       memory: 2Gi
+      ephemeral-storage: 2Gi
     requests:
       cpu: 500m
       memory: 1Gi
+      ephemeral-storage: 128Mi
+
+  # -- The vc-files container (charon image): waits for charon's proposer config, then writes the validator
+  # client's key shares in its layout (`charon alpha validator keys`) and its proposer settings and flags
+  # (`charon alpha validator config`), which the validator client imports when it starts.
+  files:
+    # -- Size limit of the emptyDir handing the files to the validator client
+    sizeLimit: 256Mi
+    # -- Resources of the vc-files container. Only Prysm's wallet needs the keystores decrypted: cheap for the pbkdf2
+    # keystores charon's DKG writes, but a scrypt keystore (the EIP-2335 default, N=2^18, r=8) takes 256MiB and
+    # charon decrypts up to 10 at once. With Prysm and scrypt keystores from `keystores.secretName`, raise the
+    # memory limit to about 3Gi.
+    # ephemeral-storage covers the files emptyDir (sizeLimit above) as well as the container's own logs.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+        ephemeral-storage: 64Mi
+      limits:
+        memory: 1Gi
+        ephemeral-storage: 1Gi
 
   # -- Validator keystores configuration
   keystores:
@@ -407,10 +463,9 @@ centralMonitoring:
 image:
   repository: obolnetwork/charon
   pullPolicy: IfNotPresent
-  # -- Charon image tag. Empty picks the chart's pin for the network: v2.0.0-rc6 on
-  # hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC) and on
-  # sepolia (already past Gloas, which charon v1 doesn't support), v1.11.4 on mainnet.
-  # A v1 tag on hoodi or sepolia fails the render.
+  # -- Charon image tag. Empty picks the chart's pin, v2.0.0, on every network. Every node must run charon v2
+  # before mainnet's Gloas fork (epoch 505600, 2027-01-26 14:40:23 UTC); hoodi and sepolia have already forked.
+  # A v1 tag fails the render.
   tag: ""
 
 # -- Credentials to fetch images from private registry
@@ -550,9 +605,8 @@ service:
       protocol: TCP
       targetPort: 3620
 
-# -- Resources for the busybox init containers that prepare the validator data directory and copy key shares
-# (`prepare-validator-data`, `import-keystores`). The Prysm and Nimbus import init containers use
-# `validatorClient.resources`.
+# -- Resources for the busybox init container that prepares the validator data directory
+# (`prepare-validator-data`).
 initContainerResources:
   requests:
     cpu: 10m
@@ -564,12 +618,16 @@ initContainerResources:
 resources:
   # Default resource limits and requests for the main Charon container
   # These values are suitable for production use and can be adjusted based on your needs
+  # ephemeral-storage covers the container's writable layer and logs (and charon-data when persistence is
+  # disabled); its data lives on the charon-data PVC.
   limits:
     cpu: 2000m
     memory: 4Gi
+    ephemeral-storage: 1Gi
   requests:
     cpu: 1000m
     memory: 2Gi
+    ephemeral-storage: 128Mi
 
 # -- Node labels for pod assignment
 ## ref: https://kubernetes.io/docs/user-guide/node-selection/
@@ -718,7 +776,7 @@ tests:
     # -- Enable validator keystore configuration tests
     enabled: false
     # -- Validator client type to test (lodestar, lighthouse, teku, prysm, nimbus)
-    # Currently lodestar, prysm, and nimbus are implemented
+    # lodestar, prysm and nimbus are started; lighthouse and teku only have their import checked
     validatorClientType: "lodestar"
     # -- Number of mock keystores to generate for testing
     mockKeystoreCount: 2

@@ -2,7 +2,7 @@
 DV-Pod
 ===========
 
-![Version: 0.25.0](https://img.shields.io/badge/Version-0.25.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2.0.0-rc6](https://img.shields.io/badge/AppVersion-2.0.0--rc6-informational?style=flat-square)
+![Version: 0.26.0](https://img.shields.io/badge/Version-0.26.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 2.0.0](https://img.shields.io/badge/AppVersion-2.0.0-informational?style=flat-square)
 
 A Helm chart for deploying a single distributed validator pod consisting of a Charon middleware client and validator client.
 
@@ -157,7 +157,7 @@ With obol v0.19 or later, install it with `obol app`. That example becomes the a
 release and namespace are `dv-pod-<id>`:
 
 ```sh
-obol app install obol/dv-pod@0.25.0 --name dv-pod --id hoodi --set network=hoodi \
+obol app install obol/dv-pod@0.26.0 --name dv-pod --id hoodi --set network=hoodi \
   --set charon.operatorAddress=0xYOUR_OPERATOR_ADDRESS
 ```
 
@@ -235,6 +235,46 @@ new per-release `<fullname>-enr-key`. Two releases in one namespace therefore ne
 never overwrites an existing key. Under `helm template`/GitOps (no `lookup`), the job performs the same legacy check
 at runtime and copies an existing identity into `<fullname>-enr-key` instead of generating a new one.
 
+## Upgrading from chart < 0.26 (charon v2.0.0, mainnet Gloas)
+
+Mainnet forks to Gloas at epoch 505600 (**2027-01-26 14:40:23 UTC**); hoodi and sepolia already have. **Every node
+of a cluster must run charon v2.0.0, i.e. this chart, before then**: charon v1 can't follow Gloas. Charon v2.0.0 is
+backwards compatible with v1 nodes (its release notes' compatibility matrix), so nodes can upgrade one by one, but
+all must be done before the fork. Mainnet
+disables attester slashings (EIP-8560) at epoch 501248 (**2027-01-07 06:27:35 UTC**): beacon nodes and validator
+clients must be updated before then, so upgrade by that date.
+
+- Charon: **v2.0.0 on every network** (mainnet included). An explicit `image.tag` still wins (a v2.x tag, a digest),
+  but a v1 tag now fails the render on every network.
+- **`helm upgrade --reuse-values` keeps the `image.tag` of the release.** From chart 0.25 (empty `image.tag`) that
+  picks up v2.0.0. From chart 0.24 or older it keeps `v1.11.x`, which now fails the render, and a tag you pinned
+  (say `v2.0.0-rc6`) keeps running. Use `--reset-then-reuse-values` (Helm 3.14+), or unset `image.tag`. `obol app`
+  stores only your overrides, so `obol app upgrade` picks up v2.0.0 unless you pinned `image.tag`.
+- Validator client defaults on every network: Lighthouse v9.0.0, Teku 26.12.1, Lodestar v2.1.1, Prysm v7.5.0,
+  Nimbus v26.12.1, the first stable releases that schedule mainnet's Gloas fork and EIP-8560. A pinned
+  `validatorClient.image.tag` is kept: raise it to at least these.
+- **The validator client now takes its settings from charon's proposer config** (see
+  [Proposer config and the validator client](#proposer-config-and-the-validator-client)): a new `vc-files`
+  container writes its key shares and proposer settings with `charon alpha validator keys` and
+  `charon alpha validator config`, and the validator client imports them on start. The chart no longer passes a
+  fee recipient, builder flags or `--distributed`: they come from the proposer config. The `import-keystores`,
+  `prysm-wallet-import` and `nimbus-import` init containers are gone. The slashing protection DB stays where it
+  was; the old keystore copies in `validator-data` (Teku `keys/` and `passwords/`, the Prysm `wallet/`, Lighthouse
+  `validators/keystore-*.json`) are replaced by charon's layout on the first start.
+- Charon keeps the proposer config on the `charon-data` volume, at `/charon-data/vc-config/proposer-config.json`
+  (where `charon dkg` writes the signed one). Before 0.26 it wrote it inside the container, where it was lost on
+  every restart, and ignored the one the DKG signed. If your cluster agreed on a revision with
+  `charon alpha proposer edit` under chart 0.25, fetch it again after the upgrade (see
+  [TROUBLESHOOT.md](./TROUBLESHOOT.md)).
+- On the first start after the upgrade, the validator client waits until charon has reached its beacon node and
+  written the proposer config (it logs `Waiting for the vc-files container`).
+- Builders from the fork: a cluster whose lock is older than v1.12 starts from an unsigned proposer config that
+  charon writes from the lock and the `charon.proposerConfig` seeds (default: gas limit 200000000, no builders).
+  To use direct builders, set `charon.proposerConfig.builderUrls` (and any other seed) **identically on every
+  node before its first start of charon v2**, or agree on them later with `charon alpha proposer edit`.
+- Custom `validatorClient.config.extraArgs`: remove fee recipient, builder and distributed-validator flags
+  (`--suggested-fee-recipient`, `--builder-proposals`, `--distributed`, ...); a duplicate can stop the client.
+
 ## Upgrading from chart < 0.22
 
 - Do not upgrade before `obolnetwork/charon-dkg-sidecar:1.1.0` is published (or pin `charon.dkgSidecar.image.tag`):
@@ -287,9 +327,7 @@ v2.0.0-rc5 or newer before then**, or it can't propose with upgraded nodes after
 - Charon v2 removed `--p2p-allowlist` / `--p2p-denylist`: unset `charon.p2pAllowlist` / `charon.p2pDenylist`, or the
   chart refuses to render with charon v2.
 - After the fork, charon v2 hands fee recipients, gas limit and builders to the validator client through its signed
-  proposer config (`charon alpha validator config`). The chart doesn't wire that in yet: the cluster proposes local
-  blocks only. With `charon.builderApi` on (the default), charon logs a warning about missing proposer-config
-  builders.
+  proposer config (`charon alpha validator config`). Chart 0.25 doesn't wire that in: upgrade to 0.26.
 
 ## Upgrading from chart < 0.24
 
@@ -319,8 +357,9 @@ ls my-dv-pod-charon-data/validator_keys   # must list keystore-*.json; if empty,
 tar czf my-dv-pod-charon-data.tgz my-dv-pod-charon-data && rm -rf my-dv-pod-charon-data   # store encrypted
 ```
 
-With `validatorClient.enabled: false`, or a validator client image without `tar` (Prysm's has none), mount the PVC read-only in a
-short-lived pod on the same node and copy from that:
+With the Prysm validator client, whose image has no `tar`, copy from the `vc-files` container instead (`-c vc-files`;
+the charon image has `tar` and sees the key shares read-only). With `validatorClient.enabled: false`, mount the PVC
+read-only in a short-lived pod on the same node and copy from that:
 
 ```sh
 NODE=$(kubectl get pod my-dv-pod-0 -n dv-pod -o jsonpath='{.spec.nodeName}')
@@ -390,9 +429,10 @@ validatorClient:
   type: lighthouse
   config:
     graffiti: "My DV Pod"
-    extraArgs:
-      - --suggested-fee-recipient=0xYOUR_FEE_RECIPIENT_ADDRESS
 ```
+
+Fee recipients, gas limit and builders aren't validator client flags: they come from the cluster's proposer config
+(below).
 
 With a `helm install` command for pre-existing artifacts.
 
@@ -432,13 +472,55 @@ helm install my-dv-pod obol/dv-pod \
 
 #### Option 2: DKG-Generated Keystores (Automatic)
 
-When running DKG through the chart, keystores are automatically generated and imported to the validator client. The import process handles the specific directory structure required by each validator client:
+When running DKG through the chart, keystores are automatically generated and imported to the validator client.
 
-- **Lighthouse**: Keystores in `/validator-data/validators/`, passwords in `/validator-data/secrets/`
-- **Lodestar**: Restructured with pubkey directories under `/validator-data/keystores/`
-- **Teku**: Keystores in `/validator-data/keys/`, passwords in `/validator-data/passwords/`
-- **Prysm**: Imported into a wallet in `/validator-data/wallet/`
-- **Nimbus**: Similar to Lighthouse structure
+Either way, the `vc-files` container lays the key shares out the way the validator client reads them
+(`charon alpha validator keys`), from the Secret if it holds keystores, else from `/charon-data/validator_keys`, and
+the validator client copies them into `/validator-data` on start:
+
+- **Lighthouse**: `validators/<pubkey>/voting-keystore.json`, passwords in `secrets/`, `validators/validator_definitions.yml`
+- **Lodestar**: `keystores/<pubkey>/voting-keystore.json`, passwords in `secrets/`
+- **Teku**: keystores and passwords in `keystores/`
+- **Prysm**: a wallet in `prysm-wallet/`, with its password file inside (no import step)
+- **Nimbus**: `validators/<pubkey>/keystore.json`, passwords in `secrets/`
+
+### Proposer config and the validator client
+
+From the Gloas fork, charon and every validator client of the cluster take the fee recipients, gas limit and
+builders from the cluster's proposer config, `/charon-data/vc-config/proposer-config.json`. No validator client
+reads it directly, so the chart does what [CDVN](https://github.com/ObolNetwork/charon-distributed-validator-node)
+does:
+
+1. `charon run` writes the file on its first start if it's absent (unsigned revision 0, from the cluster lock and
+   the `charon.proposerConfig` seeds), once it reaches the beacon node. `charon dkg` writes a signed one.
+2. The `vc-files` container (charon image) waits for it, then runs `charon alpha validator keys <client>` and
+   `charon alpha validator config <client>` into a per-pod volume. With `charon.builderApi` it passes
+   `--builder-api`, so the validator client keeps requesting builder blocks before the fork, when the proposer
+   config has no builders.
+3. The validator client imports those files into `/validator-data` (keeping its slashing protection DB) and starts
+   with the lines of `vc-flags.txt` appended to its command. If writing the files fails, a validator client that
+   imported before starts with that import; one that never did stops with an error.
+
+**A proposer config change reaches the validator client only when the pod restarts.** Charon reloads the file at
+once, but the validator client keeps the settings it started with. After every operator ran
+`charon alpha proposer edit` (or after `charon alpha proposer fetch`), restart the pod, which writes the files
+again and restarts the validator client:
+
+```sh
+kubectl exec my-dv-pod-0 -n dv-pod -c dv-pod -- charon alpha proposer   # shows the revision charon uses
+kubectl delete pod my-dv-pod-0 -n dv-pod                                # re-renders the VC settings on start
+kubectl logs my-dv-pod-0 -n dv-pod -c vc-files
+```
+
+The charon container sets `CHARON_LOCK_FILE`, `CHARON_PRIVATE_KEY_FILE` and `CHARON_PROPOSER_CONFIG_FILE`, so
+`charon alpha proposer ...` run with `kubectl exec -c dv-pod` uses this node's files without extra flags (`edit`
+reaches the other operators through the relays, beside the running charon). A proposer config edit needs every
+node of the cluster on charon v2.0.0-rc7 or newer.
+
+**Lodestar and trusted payments:** with a builder maximum execution payment above 0 in the proposer config,
+Lodestar refuses to start unless it gets `--allowDangerousTrustedPayments`. Charon adds that flag to Lodestar's
+`vc-flags.txt` exactly then, so the chart needs no setting for it. It lets bids count execution layer payments
+the builder promises but the protocol doesn't enforce, up to the limit the cluster agreed on.
 
 ## Namespace Requirements
 
@@ -483,6 +565,12 @@ For example, if you installed the chart as `my-dv-pod` in namespace `dv-pod`:
 ```
 
 Note: The Charon validator API on port 3600 provides the same interface as a beacon node API, allowing standard validator clients to connect without modification.
+
+From the Gloas fork the external validator client also needs the cluster's proposer config in its own format: run
+`charon alpha validator config <client>` (and `charon alpha validator keys <client>` for its keys) against this
+node's `/charon-data/vc-config/proposer-config.json` and key shares, pass its files and `vc-flags.txt` to the
+client, and repeat after every proposer config change. The chart doesn't render them without its own validator
+client.
 
 ### Handling Large Cluster-Lock Files (>1MB)
 
@@ -537,7 +625,7 @@ The command removes the Kubernetes components associated with the chart and dele
 | charon.beaconNodeHeaders | string | `""` | Beacon node authentication headers WARNING: These headers will be sent to ALL beacon nodes, which could leak credentials Format: "Authorization=Basic <base64_encoded_credentials>" To generate: echo -n "username:password" | base64 Example: "Authorization=Basic am9objpkb2U=" |
 | charon.beaconNodeHeadersSecretKey | string | `"headers"` | Optional: Key within the charon.beaconNodeHeaders secret to read from |
 | charon.beaconNodeHeadersSecretName | string | `""` | Optional: Name of the secret containing beacon node headers Use this for secure credential storage instead of beaconNodeHeaders The secret should contain a key specified by charon.beaconNodeHeadersSecretKey |
-| charon.builderApi | bool | `true` | Enables the builder api (MEV) for validator proposals. The Builder API must also be enabled on your beacon node client(s). The Beacon node must either be connected to a mev sidecar or a mev relay to access the builder network. More documentation about MEV can be found [here](https://docs.obol.org/advanced-and-troubleshooting/advanced/enable-mev). Accepts a boolean; the strings "true"/"false" from older values files are still understood. |
+| charon.builderApi | bool | `true` | Enables the builder api (MEV) for validator proposals. The Builder API must also be enabled on your beacon node client(s). The Beacon node must either be connected to a mev sidecar or a mev relay to access the builder network. More documentation about MEV can be found [here](https://docs.obol.org/advanced-and-troubleshooting/advanced/enable-mev). Before the Gloas fork the proposer config holds no builders, so this also enables builder proposals on the validator client (`charon alpha validator config --builder-api`). From the fork the proposer config's builders apply instead (see `charon.proposerConfig`). Accepts a boolean; the strings "true"/"false" from older values files are still understood. |
 | charon.directConnectionEnabled | bool | `true` | If enabled, it will set p2pExternalHostname value to the pod name and enable direct connection between cluster nodes. This is useful for deployments where pods can directly communicate with each other. Accepts a boolean; the strings "true"/"false" from older values files are still understood. |
 | charon.dkgSidecar | object | `{"apiEndpoint":"https://api.obol.tech","enabled":true,"image":{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon-dkg-sidecar","tag":"193391e@sha256:6dcb9af3701e58c1902401f9f6562bd64e412e12d32d9448944f42275fc82e59"},"initialRetryDelaySeconds":10,"maxRetryDelaySeconds":300,"pageLimit":10,"resources":{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"retryDelayFactor":2,"retryDelaySeconds":10,"serviceAccount":{"create":true},"targetConfigHash":""}` | DKG sidecar init container (obolnetwork/charon-dkg-sidecar). It prepares participation according to `mode`: exits at once if /charon-data/cluster-lock.json exists (or is mounted from `configMaps.clusterLock`), fetches the lock for `charon.lockHash`, or obtains a fully signed cluster definition (Launchpad polling by operator address, or `dkg.definition`). With `dkg.runner: charon` the DKG itself then runs in the `charon-dkg` init container. It also writes progress to the "<fullname>-dkg-status" ConfigMap (`dkg.status.enabled`). Disable it only to bring your own cluster-lock and key shares (`mode: lock`). |
 | charon.dkgSidecar.apiEndpoint | string | `"https://api.obol.tech"` | API endpoint for the Obol network to fetch cluster definitions |
@@ -584,8 +672,14 @@ The command removes the Kubernetes components associated with the chart and dele
 | charon.p2pExternalIp | string | `""` | The IP address advertised by libp2p. This may be used to advertise an external IP. |
 | charon.p2pRelays | string | `""` | Comma-separated list of libp2p relay URLs or multiaddrs. Default list is provided by libp2p and may change over time |
 | charon.p2pTcpAddress | string | `"0.0.0.0:3610"` | Comma-separated list of listening TCP addresses (ip and port) for libP2P traffic. Empty default doesn't bind to local port therefore only supports outgoing connections. |
-| charon.p2pUdpAddress | string | `""` | Comma-separated list of listening UDP addresses (ip and port) for libp2p QUIC traffic, e.g. "0.0.0.0:3610". Empty (default) disables UDP. QUIC is an alpha feature in charon v1.11: also set `featureSetEnable: quic`. Adds a `p2p-udp` container port (and a UDP port on `p2pService`) on the parsed port. |
+| charon.p2pUdpAddress | string | `""` | Comma-separated list of listening UDP addresses (ip and port) for libp2p QUIC traffic, e.g. "0.0.0.0:3610". Empty (default) disables UDP. QUIC is an alpha feature: also set `featureSetEnable: quic`. Adds a `p2p-udp` container port (and a UDP port on `p2pService`) on the parsed port. |
 | charon.privateKeyFile | string | `"/data/charon-enr-private-key"` | Path within the Charon container where the ENR private key file will be mounted. |
+| charon.proposerConfig | object | `{"builderBoostFactor":null,"builderMaxExecutionPayment":null,"builderMinBid":null,"builderUrls":[],"gasLimit":null}` | Seeds for the cluster's proposer config (fee recipients, gas limit and builders the validator client uses from the Gloas fork onwards), passed to `charon run` as its `--proposer-config-*` flags. Unset (the default), charon's defaults apply: gas limit 200000000, no builders, boost factor 100. They only seed revision 0, the unsigned file charon writes when it starts without one, for a cluster lock older than v1.12 (a v1.12+ lock carries its own gas limit and builders, and its DKG writes a signed file). Once the cluster agrees on a revision with `charon alpha proposer edit`, they are ignored. They MUST be identical on every node of the cluster. The file lives at /charon-data/vc-config/proposer-config.json; the vc-files container turns it into the validator client's settings each time the pod starts. |
+| charon.proposerConfig.builderBoostFactor | int | `nil` | Percentage applied to builder bids against the local payload (`--proposer-config-builder-boost-factor`). Needs builderUrls. Null: 100. |
+| charon.proposerConfig.builderMaxExecutionPayment | int | `nil` | Maximum execution layer payment in gwei counted when valuing a builder bid (`--proposer-config-builder-max-execution-payment`). Needs builderUrls. Null: 0, trustless bids only, which counts none of a relay's payment: relays bid trusted payments. "18446744073709551615" (quoted: Helm can't hold it as a number) is uncapped. Above 0, Lodestar gets `--allowDangerousTrustedPayments` (written to its vc-flags.txt by charon). |
+| charon.proposerConfig.builderMinBid | int | `nil` | Minimum builder bid in gwei (`--proposer-config-builder-min-bid`). Needs builderUrls. Null: 0. |
+| charon.proposerConfig.builderUrls | list | `[]` | Builder API URLs to request execution payload bids from directly (`--proposer-config-builder-urls`), at most 32. |
+| charon.proposerConfig.gasLimit | int | `nil` | Preferred target gas limit (`--proposer-config-gas-limit`). Null: charon's default, 200000000. |
 | charon.publicnodeFallback | bool | `true` | When fallbackBeaconNodeEndpoints is empty, fall back to the public publicnode.com beacon API matching `network`. Set to false to run with no fallback beacon node. |
 | charon.validatorApiAddress | string | `"0.0.0.0:3600"` | Listening address (ip and port) for validator-facing traffic proxying the beacon-node API. (default "127.0.0.1:3600") |
 | clusterThreshold | string | `""` | Maximum number of pods that can be unavailable for cluster threshold Used in pod disruption budget when minAvailable is not specified |
@@ -607,9 +701,9 @@ The command removes the Kubernetes components associated with the chart and dele
 | global | object | `{"annotations":{}}` | Global configuration that can be referenced across the chart Used for test configurations and shared settings |
 | global.annotations | object | `{}` | Global annotations applied to resources |
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"obolnetwork/charon","tag":""}` | Charon image repository, pull policy, and tag version |
-| image.tag | string | `""` | Charon image tag. Empty picks the chart's pin for the network: v2.0.0-rc6 on hoodi (v2.0.0-rc5+ is required before its Gloas fork, 2026-12-15 19:12:24 UTC) and on sepolia (already past Gloas, which charon v1 doesn't support), v1.11.4 on mainnet. A v1 tag on hoodi or sepolia fails the render. |
+| image.tag | string | `""` | Charon image tag. Empty picks the chart's pin, v2.0.0, on every network. Every node must run charon v2 before mainnet's Gloas fork (epoch 505600, 2027-01-26 14:40:23 UTC); hoodi and sepolia have already forked. A v1 tag fails the render. |
 | imagePullSecrets | list | `[]` | Credentials to fetch images from private registry # ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/ |
-| initContainerResources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the busybox init containers that prepare the validator data directory and copy key shares (`prepare-validator-data`, `import-keystores`). The Prysm and Nimbus import init containers use `validatorClient.resources`. |
+| initContainerResources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the busybox init container that prepares the validator data directory (`prepare-validator-data`). |
 | livenessProbe | object | `{"enabled":false,"httpGet":{"path":"/livez","port":3620},"initialDelaySeconds":10,"periodSeconds":5}` | Configure liveness probes # ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/ |
 | livenessProbe.httpGet.port | int | `3620` | Port for liveness probe HTTP checks |
 | mode | string | `"auto"` | How this node joins its distributed validator cluster: - `auto` (default): infer from the values set, as charts < 0.22 did:   `configMaps.clusterLock` -> lock, `charon.lockHash` -> lockHash, any `dkg.definition.*` -> definition,   otherwise launchpad. - `launchpad`: Launchpad invite. The DKG sidecar polls the Obol API for a definition containing this   node's ENR under `charon.operatorAddress` (required), waits for every operator to sign, then runs the DKG. - `definition`: direct route. The cluster definition (from `charon create dkg`) is given by exactly one of   `dkg.definition.configHash`, `.url` or `.configMap`. No operator address needed; this node's ENR must be   one of the definition's operators. - `lock`: import an existing cluster; `configMaps.clusterLock` is required. No DKG. - `lockHash`: like `lock` for large locks; `charon.lockHash` is required and the lock is fetched from the Obol API. - `enr`: identity only. The ENR job creates the ENR key Secret and publishes the ENR to the "<fullname>-enr"   ConfigMap; the StatefulSet is kept at 0 replicas (and no central-monitoring Prometheus runs), so nothing polls   the Obol API or runs a DKG, and the status ConfigMap reads `WaitingForDefinition`. Share the ENR, then upgrade to `definition` or `launchpad`: the same   ENR Secret is kept. Never set on a running validator: it stops charon and the validator client.   Only chosen explicitly; `auto` never infers it. |
@@ -671,7 +765,7 @@ The command removes the Kubernetes components associated with the chart and dele
 | rbac.rules | list | `[]` | Role rules for the pod's service account. Empty by default; the Role is only created when rules are set. |
 | readinessProbe | object | `{"enabled":true,"failureThreshold":3,"httpGet":{"path":"/readyz","port":3620},"initialDelaySeconds":10,"periodSeconds":10,"timeoutSeconds":5}` | Readiness probe on charon's /readyz (beacon node synced, peers and validator client connected). Readiness only marks the pod Ready; Services publish not-ready addresses, so peers and an external VC can still connect while charon gets ready. There is deliberately no liveness probe by default: a node that is up but waiting for peers or a syncing beacon node must not be restarted. Init containers (DKG) run first. # ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/ |
 | readinessProbe.httpGet.port | int | `3620` | Port for readiness probe HTTP checks |
-| resources | object | `{"limits":{"cpu":"2000m","memory":"4Gi"},"requests":{"cpu":"1000m","memory":"2Gi"}}` | Pod resources limits and requests |
+| resources | object | `{"limits":{"cpu":"2000m","ephemeral-storage":"1Gi","memory":"4Gi"},"requests":{"cpu":"1000m","ephemeral-storage":"128Mi","memory":"2Gi"}}` | Pod resources limits and requests |
 | secrets | object | `{"defaultEnrPrivateKey":"charon-enr-private-key"}` | Kubernetes secrets names. The ENR private key (this node's charon identity) lives in, in order of precedence: 1. `charon.enr.existingSecret.name`, if set; 2. on upgrade, the Secret this release's StatefulSet already mounts (an identity is never replaced); 3. `secrets.defaultEnrPrivateKey` ("charon-enr-private-key") if it exists in the namespace and no other    StatefulSet uses it (a pre-created Secret for importing a cluster, or an install from chart < 0.22); 4. otherwise a per-release Secret "<fullname>-enr-key" (e.g. "my-dv-pod-enr-key"), created by the ENR job. Two releases in one namespace therefore never share an identity. The public ENR is also published to the ConfigMap "<fullname>-enr" (key `enr`), so it can be read without access to Secrets. |
 | secrets.defaultEnrPrivateKey | string | `"charon-enr-private-key"` | Legacy shared ENR secret name, adopted if it exists and is not used by another release. IMPORTANT: only the release namespace is checked. Set to "" to never adopt it. |
 | securityContext | object | See `values.yaml` | The security context for pods fsGroup lets the non-root containers (uid 1000) write to volumes provisioned root-owned. Note: do not set runAsNonRoot here; the prepare-validator-data init container runs as root to set file permissions. |
@@ -703,19 +797,22 @@ The command removes the Kubernetes components associated with the chart and dele
 | tests.validatorKeystore | object | `{"enabled":false,"mockKeystoreCount":2,"validatorClientType":"lodestar"}` | Validator keystore configuration test |
 | tests.validatorKeystore.enabled | bool | `false` | Enable validator keystore configuration tests |
 | tests.validatorKeystore.mockKeystoreCount | int | `2` | Number of mock keystores to generate for testing |
-| tests.validatorKeystore.validatorClientType | string | `"lodestar"` | Validator client type to test (lodestar, lighthouse, teku, prysm, nimbus) Currently lodestar, prysm, and nimbus are implemented |
+| tests.validatorKeystore.validatorClientType | string | `"lodestar"` | Validator client type to test (lodestar, lighthouse, teku, prysm, nimbus) lodestar, prysm and nimbus are started; lighthouse and teku only have their import checked |
 | tolerations | object | `{}` | Tolerations for pod assignment # ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/ |
 | updateStrategy | string | `"RollingUpdate"` | allows you to configure and disable automated rolling updates for containers, labels, resource request/limits, and annotations for the Pods in a StatefulSet. |
-| validatorClient | object | `{"config":{"extraArgs":[],"graffiti":"","network":"","prysm":{"extraArgs":[]}},"enabled":true,"image":{"pullPolicy":"IfNotPresent","repository":"","tag":""},"keystores":{"secretName":""},"resources":{"limits":{"cpu":"1000m","memory":"2Gi"},"requests":{"cpu":"500m","memory":"1Gi"}},"type":"lighthouse"}` | Validator client configuration |
+| validatorClient | object | `{"config":{"extraArgs":[],"graffiti":"","network":"","prysm":{"extraArgs":[]}},"enabled":true,"files":{"resources":{"limits":{"ephemeral-storage":"1Gi","memory":"1Gi"},"requests":{"cpu":"10m","ephemeral-storage":"64Mi","memory":"32Mi"}},"sizeLimit":"256Mi"},"image":{"pullPolicy":"IfNotPresent","repository":"","tag":""},"keystores":{"secretName":""},"resources":{"limits":{"cpu":"1000m","ephemeral-storage":"2Gi","memory":"2Gi"},"requests":{"cpu":"500m","ephemeral-storage":"128Mi","memory":"1Gi"}},"type":"lighthouse"}` | Validator client configuration |
 | validatorClient.config | object | `{"extraArgs":[],"graffiti":"","network":"","prysm":{"extraArgs":[]}}` | Validator client specific configuration |
-| validatorClient.config.extraArgs | list | `[]` | Additional CLI arguments passed to the validator client (regardless of type) (the minimum required mev flags are automatically included when you set .Values.charon.builderApi to true) |
+| validatorClient.config.extraArgs | list | `[]` | Additional CLI arguments passed to the validator client (regardless of type). Don't pass fee recipient, gas limit, builder or distributed-validator flags: the validator client gets them from charon's proposer config (its settings files and vc-flags.txt), and a duplicate can stop it. |
 | validatorClient.config.graffiti | string | `""` | Graffiti to include in proposed blocks Leaving it unset will result in charon defaults. |
-| validatorClient.config.network | string | `""` | Network configuration for validator client (e.g., mainnet, sepolia) Used by some validator clients like Teku for network-specific configuration |
+| validatorClient.config.network | string | `""` | Unused: validator clients take `network`. |
 | validatorClient.config.prysm | object | `{"extraArgs":[]}` | Configuration for the prysm validator client specifically Used to pass Prysm VC specific configuration NOTE: By using Prysm, you automatically accept the Terms of Service: https://github.com/prysmaticlabs/prysm/blob/develop/TERMS_OF_SERVICE.md |
 | validatorClient.config.prysm.extraArgs | list | `[]` | Additional CLI arguments passed to the Prysm validator client only |
 | validatorClient.enabled | bool | `true` | Enable the validator client container If you want to use an externally managed validator client. Set this to false, and set your external validator to communicate with the 'validator-api' service created by this chart as if it were a beacon node API. |
-| validatorClient.image | object | `{"pullPolicy":"IfNotPresent","repository":"","tag":""}` | Image configuration for validator client Repository and tag will be auto-selected based on validator client type if not specified |
+| validatorClient.files | object | `{"resources":{"limits":{"ephemeral-storage":"1Gi","memory":"1Gi"},"requests":{"cpu":"10m","ephemeral-storage":"64Mi","memory":"32Mi"}},"sizeLimit":"256Mi"}` | The vc-files container (charon image): waits for charon's proposer config, then writes the validator client's key shares in its layout (`charon alpha validator keys`) and its proposer settings and flags (`charon alpha validator config`), which the validator client imports when it starts. |
+| validatorClient.files.resources | object | `{"limits":{"ephemeral-storage":"1Gi","memory":"1Gi"},"requests":{"cpu":"10m","ephemeral-storage":"64Mi","memory":"32Mi"}}` | Resources of the vc-files container. Only Prysm's wallet needs the keystores decrypted: cheap for the pbkdf2 keystores charon's DKG writes, but a scrypt keystore (the EIP-2335 default, N=2^18, r=8) takes 256MiB and charon decrypts up to 10 at once. With Prysm and scrypt keystores from `keystores.secretName`, raise the memory limit to about 3Gi. ephemeral-storage covers the files emptyDir (sizeLimit above) as well as the container's own logs. |
+| validatorClient.files.sizeLimit | string | `"256Mi"` | Size limit of the emptyDir handing the files to the validator client |
+| validatorClient.image | object | `{"pullPolicy":"IfNotPresent","repository":"","tag":""}` | Image configuration for validator client Repository and tag will be auto-selected based on validator client type if not specified: sigp/lighthouse:v9.0.0, consensys/teku:26.12.1, gcr.io/prysmaticlabs/prysm/validator:v7.5.0, statusim/nimbus-validator-client:multiarch-v26.12.1, chainsafe/lodestar:v2.1.1 (the first stable releases that schedule Gloas on mainnet). The start script needs a /bin/sh in the image. |
 | validatorClient.keystores | object | `{"secretName":""}` | Validator keystores configuration |
 | validatorClient.keystores.secretName | string | `""` | Name of the Secret containing validator keystores If provided, skip keystore generation and use existing keys The secret should contain keystore-*.json and keystore-*.txt files Example: kubectl create secret generic validator-keys --from-file=keystore-0.json --from-file=keystore-0.txt secretName: "validator-keys" |
-| validatorClient.resources | object | `{"limits":{"cpu":"1000m","memory":"2Gi"},"requests":{"cpu":"500m","memory":"1Gi"}}` | Resource limits and requests for validator client |
+| validatorClient.resources | object | `{"limits":{"cpu":"1000m","ephemeral-storage":"2Gi","memory":"2Gi"},"requests":{"cpu":"500m","ephemeral-storage":"128Mi","memory":"1Gi"}}` | Resource limits and requests for validator client Its data (keys, slashing protection DB) is on the validator-data PVC; ephemeral-storage covers the container's writable layer and logs. |
 | validatorClient.type | string | `"lighthouse"` | Type of validator client to use Options: lighthouse, teku, prysm, nimbus, lodestar |

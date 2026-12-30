@@ -103,6 +103,42 @@
             }
           ]
         },
+        "proposerConfig": {
+          "type": "object",
+          "description": "Seeds for charon run's --proposer-config-* flags. Must be identical on every node; they only seed revision 0.",
+          "properties": {
+            "builderUrls": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^https?://[^\\s,]+$"
+              }
+            },
+            "gasLimit": {
+              "type": ["integer", "string", "null"],
+              "minimum": 1,
+              "pattern": "^[0-9]{1,20}$"
+            },
+            "builderMinBid": {
+              "type": ["integer", "string", "null"],
+              "minimum": 0,
+              "pattern": "^[0-9]{1,20}$"
+            },
+            "builderBoostFactor": {
+              "type": ["integer", "string", "null"],
+              "minimum": 1,
+              "pattern": "^[0-9]{1,20}$"
+            },
+            "builderMaxExecutionPayment": {
+              "type": ["integer", "string", "null"],
+              "minimum": 0,
+              "pattern": "^[0-9]{1,20}$"
+            }
+          },
+          "additionalProperties": false
+        },
         "featureSet": {
           "type": "string",
           "enum": [
@@ -525,6 +561,20 @@
         "resources": {
           "type": "object",
           "description": "Kubernetes resource requirements"
+        },
+        "files": {
+          "type": "object",
+          "description": "The vc-files container writing the validator client's keys and proposer settings",
+          "properties": {
+            "sizeLimit": {
+              "type": "string"
+            },
+            "resources": {
+              "type": "object",
+              "description": "Kubernetes resource requirements"
+            }
+          },
+          "additionalProperties": false
         },
         "keystores": {
           "type": "object",
