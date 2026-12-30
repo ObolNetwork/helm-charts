@@ -2,6 +2,14 @@
 
 This guide covers deploying a Distributed Validator (DV) node using the dv-pod Helm chart with automatic DKG orchestration.
 
+> [!IMPORTANT]
+> **Mainnet's Gloas fork is at epoch 505600, 2027-01-26 14:40:23 UTC.** Every node of a cluster must run charon
+> v2.0.0 (chart 0.26 or later) before then; charon v1 can't follow the fork. Upgrade existing nodes before
+> 2027-01-07 06:27:35 UTC, when mainnet disables attester slashings and needs the updated validator clients this
+> chart ships. `helm upgrade --reuse-values` from chart 0.24 or older keeps `image.tag: v1.11.x`, which now fails the
+> render: use `--reset-then-reuse-values` (Helm 3.14+) or unset `image.tag`. See "Upgrading from chart < 0.26" in
+> the [README](./README.md).
+
 ## Prerequisites
 
 - Kubernetes cluster with kubectl access
@@ -255,6 +263,22 @@ Set `network` at install time: the DKG sidecar only looks for cluster invites on
 --set validatorClient.type=nimbus
 ```
 
+Don't set a fee recipient, gas limit or builder flags on the validator client: it takes them from the cluster's
+proposer config, which the `vc-files` container writes in its format when the pod starts. For a cluster lock older
+than v1.12, `charon.proposerConfig` seeds that config (builder URLs, gas limit, ...); set it identically on every
+node, before the node's first start of charon v2.
+
+### Changing the proposer config
+
+All operators run `charon alpha proposer edit` with the same change at the same time (`kubectl exec my-dv-pod-0
+-n dv-pod -c dv-pod -- charon alpha proposer edit ...`). Charon picks up the new revision at once, the validator
+client only after a restart. **Restart the pod afterwards**: `kubectl delete pod my-dv-pod-0 -n dv-pod`. The
+`vc-files` container then writes the validator client's settings again, and `kubectl logs my-dv-pod-0 -n dv-pod -c
+vc-files` shows what it wrote.
+
+With Lodestar, a builder maximum execution payment above 0 needs `--allowDangerousTrustedPayments`; charon adds it
+to Lodestar's flags itself (`vc-flags.txt`), there's nothing to set in the chart.
+
 ---
 
 ## Troubleshooting
@@ -319,6 +343,9 @@ kubectl logs -n dv-pod my-dv-pod-0 -c dv-pod --tail=50
 
 # Check validator client logs
 kubectl logs -n dv-pod my-dv-pod-0 -c validator-client --tail=50
+
+# Check what the validator client was given from the proposer config
+kubectl logs -n dv-pod my-dv-pod-0 -c vc-files
 
 # Check Prometheus metrics
 kubectl port-forward -n dv-pod my-dv-pod-0 3620:3620

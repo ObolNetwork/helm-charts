@@ -1,0 +1,16 @@
+mode: lock
+network: mainnet
+configMaps:
+  clusterLock: cluster-lock
+charon:
+  beaconNodeEndpoints: ["http://beacon:5052"]
+  proposerConfig:
+    builderUrls:
+      - "https://relay-a.example.org"
+      - "https://relay-b.example.org/?id=1&x=2"
+    gasLimit: 200000000
+    builderMinBid: 0
+    builderBoostFactor: 90
+    builderMaxExecutionPayment: "18446744073709551615"
+validatorClient:
+  type: lodestar
