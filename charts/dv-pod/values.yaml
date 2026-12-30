@@ -393,13 +393,17 @@ validatorClient:
       extraArgs: []
 
   # -- Resource limits and requests for validator client
+  # Its data (keys, slashing protection DB) is on the validator-data PVC; ephemeral-storage covers the container's
+  # writable layer and logs.
   resources:
     limits:
       cpu: 1000m
       memory: 2Gi
+      ephemeral-storage: 2Gi
     requests:
       cpu: 500m
       memory: 1Gi
+      ephemeral-storage: 128Mi
 
   # -- The vc-files container (charon image): waits for charon's proposer config, then writes the validator
   # client's key shares in its layout (`charon alpha validator keys`) and its proposer settings and flags
@@ -411,12 +415,15 @@ validatorClient:
     # keystores charon's DKG writes, but a scrypt keystore (the EIP-2335 default, N=2^18, r=8) takes 256MiB and
     # charon decrypts up to 10 at once. With Prysm and scrypt keystores from `keystores.secretName`, raise the
     # memory limit to about 3Gi.
+    # ephemeral-storage covers the files emptyDir (sizeLimit above) as well as the container's own logs.
     resources:
       requests:
         cpu: 10m
         memory: 32Mi
+        ephemeral-storage: 64Mi
       limits:
         memory: 1Gi
+        ephemeral-storage: 1Gi
 
   # -- Validator keystores configuration
   keystores:
@@ -611,12 +618,16 @@ initContainerResources:
 resources:
   # Default resource limits and requests for the main Charon container
   # These values are suitable for production use and can be adjusted based on your needs
+  # ephemeral-storage covers the container's writable layer and logs (and charon-data when persistence is
+  # disabled); its data lives on the charon-data PVC.
   limits:
     cpu: 2000m
     memory: 4Gi
+    ephemeral-storage: 1Gi
   requests:
     cpu: 1000m
     memory: 2Gi
+    ephemeral-storage: 128Mi
 
 # -- Node labels for pod assignment
 ## ref: https://kubernetes.io/docs/user-guide/node-selection/

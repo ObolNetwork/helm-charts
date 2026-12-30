@@ -8,7 +8,7 @@
 {{- $status := include "dv-pod.statusEnabled" . -}}
 {{- $builderApi := include "dv-pod.truthy" .Values.charon.builderApi -}}
 {{- /* validatorClient.files, with its defaults when `helm upgrade --reuse-values` from chart < 0.26 leaves it unset. */}}
-{{- $vcFiles := mergeOverwrite (dict "sizeLimit" "256Mi" "resources" (dict "requests" (dict "cpu" "10m" "memory" "32Mi") "limits" (dict "memory" "1Gi"))) (deepCopy (.Values.validatorClient.files | default dict)) -}}
+{{- $vcFiles := mergeOverwrite (dict "sizeLimit" "256Mi" "resources" (dict "requests" (dict "cpu" "10m" "memory" "32Mi" "ephemeral-storage" "64Mi") "limits" (dict "memory" "1Gi" "ephemeral-storage" "1Gi"))) (deepCopy (.Values.validatorClient.files | default dict)) -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
